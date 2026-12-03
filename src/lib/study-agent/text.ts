@@ -113,3 +113,55 @@ export function readChunk(text: string, offset: number, size: number): { text: s
 export function capText(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max)}\n[…cut at ${max} characters]`;
 }
+
+/** One earlier exchange in a conversation with the assistant: what was asked and what it answered. */
+export interface ConversationTurn {
+  question: string;
+  answer: string;
+}
+
+// How much of the conversation goes back to the model with a follow-up.
+// The browser holds the conversation and sends it with each question (the
+// server stores none of it), so all of this is untrusted input: only
+// well-formed turns, the most recent ones, each and all capped. Every round
+// of lookups resends it, so the total stays well under the model's context.
+export const HISTORY_MAX_TURNS = 12;
+export const HISTORY_MAX_QUESTION_CHARS = 2_000;
+export const HISTORY_MAX_ANSWER_CHARS = 40_000;
+export const HISTORY_MAX_TOTAL_CHARS = 80_000;
+const LEFT_OUT = "\n\n[… the middle of this answer is left out …]\n\n";
+
+/**
+ * The conversation so far, as the browser sent it, made safe to send on:
+ * anything that isn't a {question, answer} pair of non-empty strings is
+ * dropped, then the last few turns are kept. An answer over the cap keeps
+ * its start and its end (a follow-up like "keep going" needs the end), and
+ * older turns go first when the whole is over the total cap.
+ */
+export function cleanHistory(raw: unknown): ConversationTurn[] {
+  if (!Array.isArray(raw)) return [];
+  const turns: ConversationTurn[] = [];
+  for (const item of raw.slice(-HISTORY_MAX_TURNS * 2)) {
+    if (!item || typeof item !== "object") continue;
+    const { question, answer } = item as Record<string, unknown>;
+    if (typeof question !== "string" || typeof answer !== "string") continue;
+    const q = question.trim();
+    const a = answer.trim();
+    if (!q || !a) continue;
+    turns.push({ question: q.slice(0, HISTORY_MAX_QUESTION_CHARS), answer: keepEnds(a, HISTORY_MAX_ANSWER_CHARS) });
+  }
+  const kept = turns.slice(-HISTORY_MAX_TURNS);
+  let total = kept.reduce((n, t) => n + t.question.length + t.answer.length, 0);
+  while (kept.length > 1 && total > HISTORY_MAX_TOTAL_CHARS) {
+    const dropped = kept.shift()!;
+    total -= dropped.question.length + dropped.answer.length;
+  }
+  return kept;
+}
+
+function keepEnds(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const room = max - LEFT_OUT.length;
+  const head = Math.ceil(room * 0.6);
+  return `${text.slice(0, head)}${LEFT_OUT}${text.slice(text.length - (room - head))}`;
+}

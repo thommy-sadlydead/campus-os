@@ -1,28 +1,28 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { askCrossAppAction, type AskResult } from "@/app/dashboard/actions";
+import { useState, type FormEvent } from "react";
+import { askCrossAppAction } from "@/app/dashboard/actions";
 import { ArrowRightIcon, SparkIcon } from "@/components/icons";
-import { MARKDOWN_CLASSNAME } from "@/lib/markdown";
-import { AnswerSources } from "@/components/AnswerSources";
+import { AssistantThread, useAssistantConversation } from "@/components/AssistantThread";
 
 const SUGGESTIONS = ["What should I do tonight?", "Help me study for my next quiz", "What's due this week?"];
 
 export function AskPanel() {
   const [question, setQuestion] = useState("");
-  const [result, setResult] = useState<AskResult | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { turns, pending, ask, reset } = useAssistantConversation((request, history) =>
+    askCrossAppAction(request.question ?? "", history)
+  );
 
-  function ask(q: string) {
-    if (!q.trim()) return;
-    startTransition(async () => setResult(await askCrossAppAction(q)));
+  function send(q: string) {
+    const text = q.trim();
+    if (!text || pending) return;
+    setQuestion("");
+    void ask({ question: text }, text);
   }
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    ask(question);
+    send(question);
   }
 
   return (
@@ -44,10 +44,7 @@ export function AskPanel() {
         {SUGGESTIONS.map((s) => (
           <button
             key={s}
-            onClick={() => {
-              setQuestion(s);
-              ask(s);
-            }}
+            onClick={() => send(s)}
             disabled={pending}
             className="chip border-ink-faint/60 text-ink hover:border-ink"
           >
@@ -56,28 +53,18 @@ export function AskPanel() {
         ))}
       </div>
 
-      {pending ? (
-        <div className="mt-4 flex items-center gap-2.5 rounded-xl bg-surface-2 p-3.5 text-sm text-ink-soft" role="status">
-          <SparkIcon className="h-4 w-4 flex-none animate-pulse motion-reduce:animate-none" />
-          Looking through your classes, notes and files… a study guide can take a minute or two.
-        </div>
-      ) : (
-        result && (
-          <div className="mt-4 rounded-xl bg-surface-2 p-3.5">
-            <div className={MARKDOWN_CLASSNAME}>
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{result.answer}</ReactMarkdown>
-            </div>
-            <AnswerSources sources={result.sources} />
-          </div>
-        )
-      )}
+      <AssistantThread
+        turns={turns}
+        workingText="Looking through your classes, notes and files… a study guide can take a minute or two."
+        answerClassName="rounded-xl bg-surface-2 p-3.5"
+      />
 
       {/* The question box sits at the bottom, with a round send button. */}
       <form onSubmit={onSubmit} className="mt-5 flex items-center gap-2 rounded-full border border-border bg-surface-2 p-1.5 pl-4">
         <input
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ask anything, like “help me study for my quiz tomorrow”"
+          placeholder={turns.length ? "Ask a follow-up, like “make it shorter”" : "Ask anything, like “help me study for my quiz tomorrow”"}
           aria-label="Your question"
           className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-faint focus-visible:shadow-none"
         />
@@ -90,6 +77,13 @@ export function AskPanel() {
           <ArrowRightIcon className="h-[18px] w-[18px]" />
         </button>
       </form>
+      {turns.length > 0 && (
+        <div className="mt-2 flex justify-end">
+          <button type="button" onClick={reset} className="btn btn-ghost btn-sm">
+            New conversation
+          </button>
+        </div>
+      )}
     </section>
   );
 }

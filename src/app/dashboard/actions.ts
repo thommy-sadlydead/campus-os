@@ -13,6 +13,7 @@ import { AI_CONSENT_MESSAGE, hasAiConsent } from "@/lib/ai-consent";
 import { startOfTzDay } from "@/lib/time";
 import { buildCrossAppPrompt } from "@/lib/cross-app-context";
 import { runStudyAgent } from "@/lib/study-agent/agent";
+import { HISTORY_MAX_QUESTION_CHARS, cleanHistory } from "@/lib/study-agent/text";
 import { featuresFor } from "@/lib/features-server";
 import { addSampleClasses, isDemoAccount } from "@/lib/sample-classes";
 import { trialEndFrom } from "@/lib/billing";
@@ -152,6 +153,10 @@ export interface AskResult {
   usedAi: boolean;
   /** What the assistant opened to answer (see src/lib/study-agent). */
   sources?: string[];
+  /** The question as the assistant got it, for the conversation's next request. */
+  asked?: string;
+  /** Whether the conversation keeps this answer for follow-ups (not "AI is off", the limit or a failure). */
+  remember: boolean;
 }
 
 /**
@@ -161,19 +166,20 @@ export interface AskResult {
  * covers, the lecture notes and files for those topics) before answering.
  * Without an API key the honest fallback is the same real, computed
  * workload summary already on this page, in sentence form, rather than a
- * fabricated conversational answer.
+ * fabricated conversational answer. `history` is the conversation so far,
+ * kept by the browser; it's untrusted, so cleanHistory checks and caps it.
  */
-export async function askCrossAppAction(question: string): Promise<AskResult> {
+export async function askCrossAppAction(question: string, history?: unknown): Promise<AskResult> {
   const user = await requireUser();
-  const trimmed = question.trim().slice(0, 500);
-  if (!trimmed) return { answer: "Ask a question first.", usedAi: false };
+  const trimmed = question.trim().slice(0, HISTORY_MAX_QUESTION_CHARS);
+  if (!trimmed) return { answer: "Ask a question first.", usedAi: false, remember: false };
 
   const { deterministicSummary } = await buildCrossAppPrompt(user.id, user.timezone);
   if (!hasAiConsent(user)) {
-    return { answer: `${AI_CONSENT_MESSAGE} Here's what's on your plate: ${deterministicSummary}`, usedAi: false };
+    return { answer: `${AI_CONSENT_MESSAGE} Here's what's on your plate: ${deterministicSummary}`, usedAi: false, remember: false };
   }
   if (!(await allowAiRequest(user.id))) {
-    return { answer: `${AI_LIMIT_MESSAGE} Here's what's on your plate: ${deterministicSummary}`, usedAi: false };
+    return { answer: `${AI_LIMIT_MESSAGE} Here's what's on your plate: ${deterministicSummary}`, usedAi: false, remember: false };
   }
   const features = await featuresFor(user);
   const result = await runStudyAgent(trimmed, {
@@ -181,14 +187,16 @@ export async function askCrossAppAction(question: string): Promise<AskResult> {
     tz: user.timezone,
     now: new Date(),
     tutorMode: features.has("tutor-mode"),
+    history: cleanHistory(history),
   });
 
-  if (result) return { answer: result.answer, usedAi: true, sources: result.sources };
+  if (result) return { answer: result.answer, usedAi: true, sources: result.sources, asked: trimmed, remember: true };
   return {
     answer: getAnthropicClient()
       ? `The assistant didn't answer just now. Try again in a moment. Here's what's on your plate meanwhile: ${deterministicSummary}`
       : `The AI assistant isn't set up on this site. Here's what's on your plate: ${deterministicSummary}`,
     usedAi: false,
+    remember: false,
   };
 }
 

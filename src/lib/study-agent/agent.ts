@@ -4,6 +4,7 @@ import { getAnthropicClient } from "@/lib/anthropic";
 import { TUTOR_MODE_INSTRUCTIONS } from "@/lib/class-context";
 import { formatInTimeZone } from "date-fns-tz";
 import { StudyToolError, runStudyTool, studyTools, type StudyScope } from "@/lib/study-agent/tools";
+import type { ConversationTurn } from "@/lib/study-agent/text";
 
 // The study assistant behind "Ask about everything" (Today) and each class's
 // assistant. Instead of answering from a fixed bundle of context, it looks
@@ -44,6 +45,11 @@ const SYSTEM = [
     "then help with what is there. You may explain general concepts from your own knowledge, but say which parts aren't from their materials.",
   "- Say where the material came from, briefly, by title (\"from Lecture 6: Enzymes and your Chapter 3 slides\").",
   "",
+  "This may be a follow-up: the student's earlier questions and your answers come first. The lookups behind those answers " +
+    "aren't kept, so look things up again when you need the material itself. Read \"make it shorter\", \"keep going\" or a bare " +
+    "answer as being about your last reply: continue a cut-off answer from where it stopped without repeating it, and in a quiz, " +
+    "say whether their answer is right and why before asking the next question.",
+  "",
   "When you write a study guide, summary or other reference document (not a short direct answer or an iterative quiz), format it for fast " +
     "studying: open each major topic with its core question or a one-line \"big idea\"; use compact markdown tables for comparisons and " +
     "lists of terms instead of long nested bullets; use → for short cause-effect or process chains; bold only the few terms that matter most; " +
@@ -69,7 +75,12 @@ interface Deps {
  */
 export async function runStudyAgent(
   question: string,
-  scope: StudyScope & { className?: string; tutorMode?: boolean },
+  scope: StudyScope & {
+    className?: string;
+    tutorMode?: boolean;
+    /** Earlier turns of this conversation, oldest first, already cleaned (cleanHistory). */
+    history?: ConversationTurn[];
+  },
   deps: Deps = {}
 ): Promise<StudyAgentResult | null> {
   const client = deps.client === undefined ? getAnthropicClient() : deps.client;
@@ -94,7 +105,19 @@ export async function runStudyAgent(
         "available to you; don't bring in or compare to their other classes."
       : "The student asked from their Today page, so any of their classes may be relevant.",
   ].join("\n");
+  // Earlier turns as plain question/answer messages. Each round of lookups
+  // resends them, so the last one carries a cache breakpoint: after the
+  // first round they're read from the cache instead of paid for again.
+  const earlier: Anthropic.Beta.BetaMessageParam[] = (scope.history ?? []).flatMap((turn) => [
+    { role: "user" as const, content: [{ type: "text" as const, text: turn.question }] },
+    { role: "assistant" as const, content: [{ type: "text" as const, text: turn.answer }] },
+  ]);
+  const lastEarlier = earlier.at(-1);
+  if (lastEarlier && Array.isArray(lastEarlier.content)) {
+    lastEarlier.content = [{ ...(lastEarlier.content[0] as Anthropic.Beta.BetaTextBlockParam), cache_control: { type: "ephemeral" } }];
+  }
   const messages: Anthropic.Beta.BetaMessageParam[] = [
+    ...earlier,
     { role: "user", content: [{ type: "text", text: `${context}\n\nQuestion: ${question}` }] },
   ];
   const sources = new Set<string>();

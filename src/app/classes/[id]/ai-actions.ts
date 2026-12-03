@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { MATERIALS_WITH_TEXT, loadClassContext } from "@/lib/class-context";
 import { runStudyAgent } from "@/lib/study-agent/agent";
+import { cleanHistory } from "@/lib/study-agent/text";
 import { askClaudeForJson, getAnthropicClient } from "@/lib/anthropic";
 import { AI_LIMIT_MESSAGE, allowAiRequest } from "@/lib/rate-limit";
 import { AI_CONSENT_MESSAGE, hasAiConsent } from "@/lib/ai-consent";
@@ -17,6 +18,13 @@ export interface ClassAssistantResult {
   usedAi: boolean;
   /** What the assistant opened to answer (see src/lib/study-agent). */
   sources?: string[];
+  /** The question as the assistant got it (a quick action's full wording), for the conversation's next request. */
+  asked?: string;
+  /**
+   * Whether the conversation keeps this answer for follow-ups: true for
+   * real answers, false for "AI is off", the daily limit and failures.
+   */
+  remember: boolean;
 }
 
 const QUICK_PROMPTS: Record<string, string> = {
@@ -65,17 +73,19 @@ async function whatsDueNextDeterministic(classId: string, tz: string): Promise<s
  * The class's assistant. The study assistant (src/lib/study-agent), pinned
  * to this one class, looks up what the question needs (the quiz or exam,
  * what it covers, the matching lecture notes and files) before answering.
+ * `history` is the conversation so far, kept by the browser (nothing is
+ * stored here); it's untrusted, so cleanHistory checks and caps it.
  */
 export async function askClassAssistantAction(
   classId: string,
-  input: { quickAction?: string; question?: string }
+  input: { quickAction?: string; question?: string; history?: unknown }
 ): Promise<ClassAssistantResult> {
   const user = await requireUser();
   const cls = await requireOwnedClass(classId, user.id);
 
   const question = input.quickAction ? QUICK_PROMPTS[input.quickAction] : input.question?.trim();
   if (!question) {
-    return { answer: "Ask a question or pick one of the quick actions.", usedAi: false };
+    return { answer: "Ask a question or pick one of the quick actions.", usedAi: false, remember: false };
   }
 
   // "What's due next?" is fully answerable from real data alone — always
@@ -83,14 +93,14 @@ export async function askClassAssistantAction(
   // API key, then let the AI phrase it nicely if available.
   if (input.quickAction === "whats-due-next") {
     const deterministic = await whatsDueNextDeterministic(classId, user.timezone);
-    return { answer: deterministic, usedAi: false };
+    return { answer: deterministic, usedAi: false, asked: question, remember: true };
   }
 
   if (!hasAiConsent(user)) {
-    return { answer: AI_CONSENT_MESSAGE, usedAi: false };
+    return { answer: AI_CONSENT_MESSAGE, usedAi: false, remember: false };
   }
   if (!(await allowAiRequest(user.id))) {
-    return { answer: AI_LIMIT_MESSAGE, usedAi: false };
+    return { answer: AI_LIMIT_MESSAGE, usedAi: false, remember: false };
   }
 
   const features = await featuresFor(user);
@@ -101,10 +111,11 @@ export async function askClassAssistantAction(
     classId,
     className: cls.name,
     tutorMode: features.has("tutor-mode"),
+    history: cleanHistory(input.history),
   });
 
   if (result) {
-    return { answer: result.answer, usedAi: true, sources: result.sources };
+    return { answer: result.answer, usedAi: true, sources: result.sources, asked: question, remember: true };
   }
 
   // With a key configured, a null answer means the call failed (timeout,
@@ -112,7 +123,7 @@ export async function askClassAssistantAction(
   // quiz. Without a key (a local copy), hand back the real data on file
   // instead, so the feature still returns something true.
   if (getAnthropicClient()) {
-    return { answer: "The assistant didn't answer just now. Try again in a moment.", usedAi: false };
+    return { answer: "The assistant didn't answer just now. Try again in a moment.", usedAi: false, remember: false };
   }
   const ctx = await loadClassContext(classId, user.id, user.timezone);
   if (!ctx.hasAnyContent) {
@@ -120,9 +131,11 @@ export async function askClassAssistantAction(
       answer:
         "The AI assistant isn't set up on this site, and this class doesn't have any notes, assignments, exams, lectures or materials on file yet.",
       usedAi: false,
+      remember: false,
     };
   }
   return {
+    remember: false,
     answer: [
       "The AI assistant isn't set up on this site, so here's what's on file for this class:",
       "",

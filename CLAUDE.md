@@ -458,7 +458,16 @@ no third-party auth.
   over lecture notes, notes and course files (raw SQL in `tools.ts`), and
   reading them in pieces. Read-only, always scoped to the student; in a
   class's assistant every tool is pinned to that class. Capped at 8 rounds
-  and 150 s, then it answers with what it has. `text.ts` holds the pure
+  and 150 s, then it answers with what it has. Follow-ups ("make it
+  shorter", "keep going", a quiz answer) work because the browser keeps
+  the conversation (`useAssistantConversation` in
+  `src/components/AssistantThread.tsx`; the class one lives in `ClassTabs`
+  so a tab switch keeps it) and sends the earlier turns with each question.
+  The server stores none of it, and `cleanHistory` in `text.ts` treats it as
+  untrusted: well-formed turns only, the last 12, 80,000 characters at
+  most. Only real answers are kept (`remember`), never "AI is off" or a
+  failure. The last earlier turn carries a cache breakpoint, since every
+  lookup round resends it. `text.ts` holds the pure
   helpers; `tests/study-agent.test.ts` drives the loop with a scripted
   client. Other AI features (What now, breakdowns, flashcards, risk) still
   use one-shot `askClaude` on `ANTHROPIC_MODEL`.
@@ -479,7 +488,7 @@ no third-party auth.
 ## Verifying a change before calling it done
 
 1. `npx tsc --noEmit` (after `npx prisma generate` if the schema changed)
-2. `npx vitest run` — 617 tests as of this writing across 56 files
+2. `npx vitest run` — 622 tests as of this writing across 56 files
 3. Clean build: `rm -rf .next && npx next build` (use `next build` directly
    to skip the `db push` the `npm run build` script triggers, if you're not
    ready to push schema changes yet)

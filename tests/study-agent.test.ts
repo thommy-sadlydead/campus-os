@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
-import { capText, rankSearchResults, readChunk, searchTerms, type SearchCandidate } from "../src/lib/study-agent/text";
+import {
+  HISTORY_MAX_ANSWER_CHARS,
+  HISTORY_MAX_QUESTION_CHARS,
+  HISTORY_MAX_TOTAL_CHARS,
+  HISTORY_MAX_TURNS,
+  capText,
+  cleanHistory,
+  rankSearchResults,
+  readChunk,
+  searchTerms,
+  type SearchCandidate,
+} from "../src/lib/study-agent/text";
 import { runStudyAgent } from "../src/lib/study-agent/agent";
 import { StudyToolError, studyTools } from "../src/lib/study-agent/tools";
 
@@ -55,6 +66,56 @@ describe("readChunk", () => {
   it("caps long tool results and says so", () => {
     expect(capText("abcdef", 3)).toBe("abc\n[…cut at 3 characters]");
     expect(capText("abc", 3)).toBe("abc");
+  });
+});
+
+describe("cleanHistory", () => {
+  it("keeps only well-formed turns, trimmed, and nothing from a non-array", () => {
+    expect(cleanHistory("nope")).toEqual([]);
+    expect(cleanHistory(null)).toEqual([]);
+    expect(
+      cleanHistory([
+        { question: " Make a study guide ", answer: " ## Guide " },
+        { question: "no answer" },
+        { question: "", answer: "empty question" },
+        { question: 3, answer: "not a string" },
+        "a string",
+        null,
+        { question: "Shorter?", answer: "## Short guide", role: "system" },
+      ])
+    ).toEqual([
+      { question: "Make a study guide", answer: "## Guide" },
+      { question: "Shorter?", answer: "## Short guide" },
+    ]);
+  });
+
+  it("keeps the most recent turns", () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ question: `q${i}`, answer: `a${i}` }));
+    const kept = cleanHistory(many);
+    expect(kept).toHaveLength(HISTORY_MAX_TURNS);
+    expect(kept.at(-1)).toEqual({ question: "q29", answer: "a29" });
+    expect(kept[0].question).toBe(`q${30 - HISTORY_MAX_TURNS}`);
+  });
+
+  it("cuts a long question, and keeps the start and the end of a long answer", () => {
+    const answer = `START${"x".repeat(HISTORY_MAX_ANSWER_CHARS)}END`;
+    const [turn] = cleanHistory([{ question: "q".repeat(HISTORY_MAX_QUESTION_CHARS + 50), answer }]);
+    expect(turn.question).toHaveLength(HISTORY_MAX_QUESTION_CHARS);
+    expect(turn.answer.length).toBeLessThanOrEqual(HISTORY_MAX_ANSWER_CHARS);
+    expect(turn.answer.startsWith("START")).toBe(true);
+    expect(turn.answer.endsWith("END")).toBe(true);
+    expect(turn.answer).toContain("the middle of this answer is left out");
+  });
+
+  it("drops the oldest turns when the whole is too long, but always keeps the latest", () => {
+    const big = "y".repeat(HISTORY_MAX_ANSWER_CHARS - 10);
+    const kept = cleanHistory([
+      { question: "first", answer: big },
+      { question: "second", answer: big },
+      { question: "third", answer: big },
+    ]);
+    expect(kept.map((t) => t.question)).toEqual(["second", "third"]);
+    expect(kept.reduce((n, t) => n + t.question.length + t.answer.length, 0)).toBeLessThanOrEqual(HISTORY_MAX_TOTAL_CHARS);
   });
 });
 
@@ -179,6 +240,41 @@ describe("runStudyAgent", () => {
     } as unknown as Pick<Anthropic, "beta">;
     expect(await runStudyAgent("…", scope, { client: failing })).toBeNull();
     expect(await runStudyAgent("…", scope, { client: null })).toBeNull();
+  });
+
+  it("sends the earlier turns first, as the student's and its own messages, with a cache breakpoint after them", async () => {
+    const { client, requests } = scriptedClient([
+      { stop_reason: "tool_use", content: [toolUse("t1", "read_class_content", { kind: "lecture", id: "l1", offset: 0 })] },
+      { stop_reason: "end_turn", content: [text("## Shorter guide")] },
+    ]);
+    const runTool = async () => JSON.stringify({ title: "Lecture 6: Enzymes", text: "…" });
+    const history = [
+      { question: "Make a study guide", answer: "## Long guide" },
+      { question: "Quiz me on it", answer: "Question 1: what do enzymes lower?" },
+    ];
+
+    const result = await runStudyAgent("Make the guide shorter", { ...scope, classId: "c1", className: "Biology", history }, { client, runTool });
+
+    expect(result?.answer).toBe("## Shorter guide");
+    const [first, second] = requests;
+    const turns = first.messages.map((m) => [m.role, (m.content as Anthropic.Beta.BetaTextBlockParam[])[0].text]);
+    expect(turns.slice(0, 4)).toEqual([
+      ["user", "Make a study guide"],
+      ["assistant", "## Long guide"],
+      ["user", "Quiz me on it"],
+      ["assistant", "Question 1: what do enzymes lower?"],
+    ]);
+    // Today's date and the class go with the new question, which comes last.
+    expect(first.messages).toHaveLength(5);
+    expect(turns[4][0]).toBe("user");
+    expect(turns[4][1]).toContain("Question: Make the guide shorter");
+    expect(turns[4][1]).toContain('"Biology"');
+    // Only the last earlier turn carries the breakpoint, and the lookup round resends all of it.
+    const marked = first.messages.flatMap((m) => (m.content as Anthropic.Beta.BetaTextBlockParam[]).filter((b) => b.cache_control));
+    expect(marked).toEqual([expect.objectContaining({ text: "Question 1: what do enzymes lower?", cache_control: { type: "ephemeral" } })]);
+    expect(second.messages.slice(0, 5)).toEqual(first.messages);
+    // The history isn't mutated.
+    expect(history[1]).toEqual({ question: "Quiz me on it", answer: "Question 1: what do enzymes lower?" });
   });
 
   it("notes when the answer was cut off", async () => {

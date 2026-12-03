@@ -8,6 +8,8 @@ import { ExamsPanel, type ExamRow } from "@/components/classes/ExamsPanel";
 import { ResourcesPanel, type ResourceRow, type ClassMaterialRow } from "@/components/classes/ResourcesPanel";
 import { LecturesPanel, type LectureRow } from "@/components/classes/LecturesPanel";
 import { ClassAssistant } from "@/components/classes/ClassAssistant";
+import { useAssistantConversation } from "@/components/AssistantThread";
+import { askClassAssistantAction } from "@/app/classes/[id]/ai-actions";
 import { StudyPanel } from "@/components/study/StudyPanel";
 import type { ChatGptStudyInfo, StudyDeck, StudySourceOption } from "@/components/study/study-types";
 import { CLASS_TABS, type ClassTab } from "@/components/classes/class-tabs";
@@ -51,6 +53,12 @@ export function ClassTabs({
   const assistantOn = useFeature("assistant");
   const tabs = CLASS_TABS.filter((t) => (t === "Lectures" ? lecturesOn : t === "Study" ? flashcardsOn || assistantOn : true));
   const [tab, setTab] = useState<ClassTab>(tabs.includes(initialTab) ? initialTab : "Overview");
+  // The assistant's conversation lives here, not in ClassAssistant: the card
+  // moves between the Study tab and the bottom of the others, and a tab
+  // switch would otherwise start it over.
+  const assistant = useAssistantConversation((request, history) =>
+    askClassAssistantAction(classInfo.id, { ...request, history })
+  );
   const tabRowRef = useRef<HTMLDivElement>(null);
 
   // On a phone the tab row scrolls sideways; keep the selected tab in view
@@ -151,7 +159,7 @@ export function ClassTabs({
       {/* On the Study tab the assistant comes first, then flashcards and ChatGPT. */}
       {tab === "Study" && (
         <div className="flex flex-col gap-6">
-          {assistantOn && <ClassAssistant classId={classInfo.id} className={classInfo.name} chatgpt={study.chatgpt} />}
+          {assistantOn && <ClassAssistant className={classInfo.name} chatgpt={study.chatgpt} conversation={assistant} />}
           {flashcardsOn && <StudyPanel classId={classInfo.id} tz={tz} {...study} />}
         </div>
       )}
@@ -188,7 +196,7 @@ export function ClassTabs({
 
       {tab !== "Study" && assistantOn && (
         <div className="mt-10">
-          <ClassAssistant classId={classInfo.id} className={classInfo.name} chatgpt={study.chatgpt} />
+          <ClassAssistant className={classInfo.name} chatgpt={study.chatgpt} conversation={assistant} />
         </div>
       )}
     </div>

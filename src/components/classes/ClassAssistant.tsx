@@ -1,16 +1,11 @@
 "use client";
 
-import { useRef, useState, useTransition, type FormEvent } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { askClassAssistantAction, type ClassAssistantResult } from "@/app/classes/[id]/ai-actions";
-import { MARKDOWN_CLASSNAME } from "@/lib/markdown";
-import { copyToClipboard } from "@/lib/clipboard";
+import { useState, type FormEvent } from "react";
 import { chatgptFollowUpPrompt, chatgptUrl } from "@/lib/flashcards";
-import { ChatIcon, CheckIcon, CopyIcon, ExternalIcon, SparkIcon } from "@/components/icons";
+import { ChatIcon, ExternalIcon, SparkIcon } from "@/components/icons";
 import type { ChatGptStudyInfo } from "@/components/study/study-types";
 import { useFeature } from "@/components/FeaturesProvider";
-import { AnswerSources } from "@/components/AnswerSources";
+import { AssistantThread, type AssistantConversation, type AssistantTurn } from "@/components/AssistantThread";
 
 const QUICK_ACTIONS: Array<{ key: string; label: string }> = [
   { key: "whats-due-next", label: "What is due next?" },
@@ -21,58 +16,47 @@ const QUICK_ACTIONS: Array<{ key: string; label: string }> = [
   { key: "prepare-exam", label: "Prepare me for my next exam" },
 ];
 
+/**
+ * A class's assistant. The conversation comes from ClassTabs
+ * (useAssistantConversation there), so it survives switching tabs, which
+ * moves this card between the Study tab and the bottom of the others.
+ */
 export function ClassAssistant({
-  classId,
   className,
   chatgpt,
+  conversation,
 }: {
-  classId: string;
   className: string;
   /** For "Study this with ChatGPT" under an answer (see ChatGptStudyCard). */
   chatgpt?: ChatGptStudyInfo;
+  conversation: AssistantConversation;
 }) {
   const tutorMode = useFeature("tutor-mode");
-  const [result, setResult] = useState<ClassAssistantResult | null>(null);
-  // What the answer on screen was asked, so ChatGPT can pick up the same help.
-  const [asked, setAsked] = useState<{ quickAction?: string; question?: string }>({});
   const [question, setQuestion] = useState("");
-  const [pending, startTransition] = useTransition();
-  const [copied, setCopied] = useState(false);
-  const answerRef = useRef<HTMLDivElement>(null);
-
-  function show(next: ClassAssistantResult) {
-    setResult(next);
-    setCopied(false);
-  }
-
-  function runQuick(key: string) {
-    setAsked({ quickAction: key });
-    startTransition(async () => show(await askClassAssistantAction(classId, { quickAction: key })));
-  }
+  const { turns, pending, ask, reset } = conversation;
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!question.trim()) return;
-    setAsked({ question });
-    startTransition(async () => show(await askClassAssistantAction(classId, { question })));
+    const q = question.trim();
+    if (!q || pending) return;
+    setQuestion("");
+    void ask({ question: q }, q);
   }
 
   // Only under a real AI answer (not "AI is off" or an error), and only when
   // ChatGPT can use it: connected, or a link to connect once it's published.
-  const followUp =
-    result?.usedAi && chatgpt && (chatgpt.connected || chatgpt.connectUrl)
-      ? chatgpt.connected
-        ? { href: chatgptUrl(chatgptFollowUpPrompt({ className, ...asked })), label: "Study this with ChatGPT" }
-        : { href: chatgpt.connectUrl!, label: "Connect ChatGPT to study this there" }
-      : null;
-
-  async function copyAnswer() {
-    const el = answerRef.current;
-    if (!el || !result) return;
-    if (await copyToClipboard({ text: el.innerText.trim() || result.answer, element: el })) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+  function followUp(turn: AssistantTurn) {
+    if (!turn.reply?.usedAi || !chatgpt || !(chatgpt.connected || chatgpt.connectUrl)) return null;
+    const link = chatgpt.connected
+      ? { href: chatgptUrl(chatgptFollowUpPrompt({ className, ...turn.request })), label: "Study this with ChatGPT" }
+      : { href: chatgpt.connectUrl!, label: "Connect ChatGPT to study this there" };
+    return (
+      <a href={link.href} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm mr-auto">
+        <ChatIcon className="h-4 w-4" />
+        {link.label}
+        <ExternalIcon className="h-3.5 w-3.5 text-ink-faint" />
+      </a>
+    );
   }
 
   return (
@@ -110,7 +94,7 @@ export function ClassAssistant({
         {QUICK_ACTIONS.map((a) => (
           <button
             key={a.key}
-            onClick={() => runQuick(a.key)}
+            onClick={() => void ask({ quickAction: a.key }, a.label)}
             disabled={pending}
             className="chip"
           >
@@ -119,11 +103,19 @@ export function ClassAssistant({
         ))}
       </div>
 
+      <AssistantThread
+        turns={turns}
+        workingText="Looking through this class's notes and files… a study guide or quiz can take a minute or two."
+        answerClassName="rounded-lg bg-surface-2 p-4"
+        copyable
+        extraAction={followUp}
+      />
+
       <form onSubmit={onSubmit} className="relative mt-3 flex gap-2">
         <input
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Or ask anything else about this class…"
+          placeholder={turns.length ? "Ask a follow-up, like “make it shorter”…" : "Or ask anything else about this class…"}
           aria-label="Your question"
           className="field w-full"
         />
@@ -135,34 +127,12 @@ export function ClassAssistant({
           {pending ? "…" : "Ask"}
         </button>
       </form>
-
-      {pending ? (
-        <div className="relative mt-4 flex items-center gap-2.5 rounded-lg bg-surface-2 p-4 text-sm text-ink-soft" role="status">
-          <SparkIcon className="h-4 w-4 flex-none animate-pulse text-ink motion-reduce:animate-none" />
-          Looking through this class's notes and files… a study guide or quiz can take a minute or two.
+      {turns.length > 0 && (
+        <div className="relative mt-2 flex justify-end">
+          <button type="button" onClick={reset} className="btn btn-ghost btn-sm">
+            New conversation
+          </button>
         </div>
-      ) : (
-        result && (
-          <div className="relative mt-4 rounded-lg bg-surface-2 p-4">
-            <div ref={answerRef} className={MARKDOWN_CLASSNAME}>
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{result.answer}</ReactMarkdown>
-            </div>
-            <AnswerSources sources={result.sources} />
-            <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-border-soft pt-3">
-              {followUp && (
-                <a href={followUp.href} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm mr-auto">
-                  <ChatIcon className="h-4 w-4" />
-                  {followUp.label}
-                  <ExternalIcon className="h-3.5 w-3.5 text-ink-faint" />
-                </a>
-              )}
-              <button type="button" onClick={copyAnswer} className="btn btn-secondary btn-sm">
-                {copied ? <CheckIcon className="h-4 w-4 text-ok" /> : <CopyIcon className="h-4 w-4" />}
-                {copied ? "Copied" : "Copy"}
-              </button>
-            </div>
-          </div>
-        )
       )}
     </section>
   );
