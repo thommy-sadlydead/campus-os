@@ -5,6 +5,7 @@ import { consumeRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { assignmentStatusLabel } from "@/lib/assignment-status";
 import { classMaterialTypeLabel } from "@/lib/lecture-notes";
 import { MATERIALS_WITH_TEXT } from "@/lib/class-context";
+import { ASSISTANT_NOTE_SOURCE } from "@/lib/study-guides";
 import { dayKey, formatDueLabel } from "@/lib/time";
 import { meetingHasEnded, type MeetingDates } from "@/lib/meetings";
 import { htmlToReadableText } from "@/lib/text";
@@ -189,7 +190,7 @@ const HANDLERS: { [K in ToolName]: (userId: string, input: import("zod").infer<(
         ...CLASS_SUMMARY_INCLUDE,
         noteSections: {
           orderBy: { order: "asc" },
-          include: { notes: { orderBy: { order: "asc" }, select: { id: true, title: true, pinned: true, lectureId: true } } },
+          include: { notes: { orderBy: { order: "asc" }, select: { id: true, title: true, pinned: true, lectureId: true, source: true } } },
         },
         materials: { where: MATERIALS_WITH_TEXT, orderBy: { createdAt: "asc" }, select: { id: true, title: true, type: true } },
         resources: { select: { title: true, url: true } },
@@ -210,7 +211,14 @@ const HANDLERS: { [K in ToolName]: (userId: string, input: import("zod").infer<(
       assignments: assignments.map((a) => assignmentItem(a, c.name, now, user.timezone)),
       exams: exams.map((e) => examItem(e, c.name, now, user.timezone)),
       notes: c.noteSections.flatMap((s) =>
-        s.notes.map((n) => ({ id: n.id, title: n.title, section: s.name, from_lecture: Boolean(n.lectureId), pinned: n.pinned }))
+        s.notes.map((n) => ({
+          id: n.id,
+          title: n.title,
+          section: s.name,
+          from_lecture: Boolean(n.lectureId),
+          made_by_assistant: n.source === ASSISTANT_NOTE_SOURCE,
+          pinned: n.pinned,
+        }))
       ),
       course_files: c.materials.map((m) => ({ id: m.id, title: m.title, type: classMaterialTypeLabel(m.type) })),
       links: c.resources.map((r) => ({ title: r.title, url: r.url })),
@@ -230,6 +238,7 @@ const HANDLERS: { [K in ToolName]: (userId: string, input: import("zod").infer<(
       title: n.title,
       section: n.section.name,
       from_lecture: Boolean(n.lectureId),
+      made_by_assistant: n.source === ASSISTANT_NOTE_SOURCE,
       text: n.bodyMarkdown.length > MAX_NOTE_CHARS ? `${n.bodyMarkdown.slice(0, MAX_NOTE_CHARS)}\n\n[cut for length]` : n.bodyMarkdown,
     }));
     const { kept, left } = takeWithinBudget(items, (n) => n.text.length + n.title.length, NOTES_BUDGET);
@@ -298,6 +307,7 @@ const HANDLERS: { [K in ToolName]: (userId: string, input: import("zod").infer<(
         class_id: n.section.class.id,
         class_name: n.section.class.name,
         title: n.title,
+        made_by_assistant: n.source === ASSISTANT_NOTE_SOURCE,
         snippet: snippetAround(n.bodyMarkdown || n.title, q),
       })),
       ...materials.map((m) => ({ kind: "course_file", id: m.id, class_id: m.class.id, class_name: m.class.name, title: m.title, snippet: snippetAround(m.content, q) })),

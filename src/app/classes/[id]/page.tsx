@@ -20,6 +20,7 @@ import { semesterForNewMeetings } from "@/lib/meetings-server";
 import { isDue } from "@/lib/spaced-review";
 import { gradeSlip, SLIP_WINDOW_DAYS } from "@/lib/grades";
 import { campusHelpLinks } from "@/lib/get-help";
+import { ASSISTANT_NOTE_SOURCE } from "@/lib/study-guides";
 
 // Server Actions invoked from this page (notably generateNotes, via
 // pollLectureStatusAction/retryLectureAction in lecture-actions.ts) can now
@@ -40,11 +41,11 @@ export default async function ClassPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; note?: string }>;
 }) {
   const user = await requireUser();
   const { id } = await params;
-  const { tab } = await searchParams;
+  const { tab, note } = await searchParams;
 
   const owned = await prisma.class.findFirst({ where: { id, userId: user.id }, select: { id: true } });
   if (!owned) notFound();
@@ -146,6 +147,7 @@ export default async function ClassPage({
 
       <ClassTabs
         initialTab={classTabFromParam(tab)}
+        initialFocusNoteId={typeof note === "string" ? note : null}
         classInfo={{
           id: cls.id,
           code: cls.code,
@@ -214,6 +216,7 @@ export default async function ClassPage({
             order: n.order,
             updatedAt: n.updatedAt.toISOString(),
             lecture: n.lecture ? { id: n.lecture.id, createdAt: n.lecture.createdAt.toISOString() } : null,
+            madeByAssistant: n.source === ASSISTANT_NOTE_SOURCE,
           })),
         }))}
         lectures={cls.lectures.map((l) => ({

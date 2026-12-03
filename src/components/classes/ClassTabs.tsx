@@ -18,6 +18,7 @@ import { useFeature } from "@/components/FeaturesProvider";
 
 export function ClassTabs({
   initialTab,
+  initialFocusNoteId = null,
   classInfo,
   scheduleEvents,
   semester,
@@ -33,6 +34,8 @@ export function ClassTabs({
   tz,
 }: {
   initialTab: ClassTab;
+  /** A note to open in the Notes tab, from a ?note= link (read once, like ?tab=). */
+  initialFocusNoteId?: string | null;
   classInfo: OverviewClassInfo;
   scheduleEvents: OverviewScheduleEvent[];
   semester: MeetingDates | null;
@@ -88,7 +91,7 @@ export function ClassTabs({
   }, [tab]);
   // Set when one tab sends you to a specific item in another: a lecture's
   // "Edit in Notes", or a lecture note's "From lecture" link.
-  const [focusNoteId, setFocusNoteId] = useState<string | null>(null);
+  const [focusNoteId, setFocusNoteId] = useState<string | null>(initialFocusNoteId);
   const [focusLectureId, setFocusLectureId] = useState<string | null>(null);
   const noteCount = noteSections.reduce((s, sec) => s + sec.notes.length, 0);
   // What note generation can actually read (same rule as MATERIALS_WITH_TEXT
@@ -115,6 +118,12 @@ export function ClassTabs({
     setTab(next);
     setFocusNoteId(null);
     setFocusLectureId(null);
+  }
+
+  // "Open" next to a study guide the assistant saved: the Notes tab, with it open.
+  function openNote(noteId: string) {
+    go("Notes");
+    setFocusNoteId(noteId);
   }
 
   return (
@@ -159,7 +168,7 @@ export function ClassTabs({
       {/* On the Study tab the assistant comes first, then flashcards and ChatGPT. */}
       {tab === "Study" && (
         <div className="flex flex-col gap-6">
-          {assistantOn && <ClassAssistant className={classInfo.name} chatgpt={study.chatgpt} conversation={assistant} />}
+          {assistantOn && <ClassAssistant className={classInfo.name} chatgpt={study.chatgpt} conversation={assistant} onOpenNote={openNote} />}
           {flashcardsOn && <StudyPanel classId={classInfo.id} tz={tz} {...study} />}
         </div>
       )}
@@ -196,7 +205,7 @@ export function ClassTabs({
 
       {tab !== "Study" && assistantOn && (
         <div className="mt-10">
-          <ClassAssistant className={classInfo.name} chatgpt={study.chatgpt} conversation={assistant} />
+          <ClassAssistant className={classInfo.name} chatgpt={study.chatgpt} conversation={assistant} onOpenNote={openNote} />
         </div>
       )}
     </div>

@@ -9,6 +9,7 @@ import { assignmentStatusLabel } from "@/lib/assignment-status";
 import { classMaterialTypeLabel } from "@/lib/lecture-notes";
 import { stripHtml } from "@/lib/text";
 import { capText, rankSearchResults, readChunk, searchTerms, type SearchCandidate } from "@/lib/study-agent/text";
+import { ASSISTANT_NOTE_SOURCE } from "@/lib/study-guides";
 
 // What the study assistant (src/lib/study-agent/agent.ts) can look up, all
 // read-only and always limited to the signed-in student's own classes. In
@@ -291,7 +292,9 @@ const handlers: { [K in StudyToolName]: (input: z.infer<(typeof inputs)[K]>, sco
       }),
       prisma.noteSection.findMany({
         where: { classId: cls.id },
-        include: { notes: { where: { lectureId: null }, select: { id: true, title: true, updatedAt: true }, orderBy: { order: "asc" } } },
+        include: {
+          notes: { where: { lectureId: null }, select: { id: true, title: true, updatedAt: true, source: true }, orderBy: { order: "asc" } },
+        },
         orderBy: { order: "asc" },
       }),
       prisma.$queryRaw<{ id: string; title: string; type: string; chars: number }[]>`
@@ -303,7 +306,9 @@ const handlers: { [K in StudyToolName]: (input: z.infer<(typeof inputs)[K]>, sco
     return {
       class: { id: cls.id, name: cls.name, code: cls.code, professor: cls.professor },
       lectures: lectures.map((l) => ({ id: l.id, title: l.title, added: formatPastMoment(l.createdAt, scope.now, scope.tz) })),
-      notes: sections.flatMap((s) => s.notes.map((n) => ({ id: n.id, section: s.name, title: n.title }))),
+      notes: sections.flatMap((s) =>
+        s.notes.map((n) => ({ id: n.id, section: s.name, title: n.title, ...(n.source === ASSISTANT_NOTE_SOURCE ? { made_by_assistant: true } : {}) }))
+      ),
       files_and_pages: materials.map((m) => ({ id: m.id, title: m.title, type: classMaterialTypeLabel(m.type), chars: m.chars })),
       resources: resources.map((r) => ({ title: r.title, url: r.url, notes: r.notes })),
     };
@@ -333,7 +338,7 @@ const handlers: { [K in StudyToolName]: (input: z.infer<(typeof inputs)[K]>, sco
         UNION ALL
         SELECT 'note', n.id, n.title, s.name, c.id, c.name, n."bodyMarkdown"
         FROM "Note" n JOIN "NoteSection" s ON s.id = n."sectionId" JOIN "Class" c ON c.id = s."classId"
-        WHERE ${classWhere} AND n."lectureId" IS NULL
+        WHERE ${classWhere} AND n."lectureId" IS NULL AND n.source IS NULL
         UNION ALL
         SELECT 'lecture', l.id, l.title, NULL, c.id, c.name,
           coalesce((SELECT n2."bodyMarkdown" FROM "Note" n2 WHERE n2."lectureId" = l.id ORDER BY n2."createdAt" ASC LIMIT 1), l."notesMarkdown", '')
@@ -361,30 +366,37 @@ const handlers: { [K in StudyToolName]: (input: z.infer<(typeof inputs)[K]>, sco
   async read_class_content(input, scope) {
     const cls = classFilter(scope, null);
     let title: string;
+    let classId: string;
     let className: string;
     let body: string;
     if (input.kind === "material") {
-      const m = await prisma.classMaterial.findFirst({ where: { id: input.id, class: cls }, include: { class: { select: { name: true } } } });
+      const m = await prisma.classMaterial.findFirst({ where: { id: input.id, class: cls }, include: { class: { select: { id: true, name: true } } } });
       if (!m) throw new StudyToolError("No course file or page with that id.");
       title = `${m.title} (${classMaterialTypeLabel(m.type)})`;
+      classId = m.class.id;
       className = m.class.name;
       body = m.content;
     } else if (input.kind === "note") {
       const n = await prisma.note.findFirst({
         where: { id: input.id, section: { class: cls } },
-        include: { section: { select: { name: true, class: { select: { name: true } } } } },
+        include: { section: { select: { name: true, class: { select: { id: true, name: true } } } } },
       });
       if (!n) throw new StudyToolError("No note with that id.");
-      title = `${n.title} (notes: ${n.section.name})`;
+      title =
+        n.source === ASSISTANT_NOTE_SOURCE
+          ? `${n.title} (study guide made by the assistant)`
+          : `${n.title} (notes: ${n.section.name})`;
+      classId = n.section.class.id;
       className = n.section.class.name;
       body = n.bodyMarkdown;
     } else {
       const l = await prisma.lecture.findFirst({
         where: { id: input.id, class: cls },
-        include: { class: { select: { name: true } }, notes: { select: { bodyMarkdown: true }, orderBy: { createdAt: "asc" }, take: 1 } },
+        include: { class: { select: { id: true, name: true } }, notes: { select: { bodyMarkdown: true }, orderBy: { createdAt: "asc" }, take: 1 } },
       });
       if (!l) throw new StudyToolError("No lecture with that id.");
       title = `${l.title} (lecture, ${formatPastMoment(l.createdAt, scope.now, scope.tz)})`;
+      classId = l.class.id;
       className = l.class.name;
       // The student's edited copy when there is one; the transcript only when there are no notes at all.
       body = l.notes[0]?.bodyMarkdown || l.notesMarkdown || (l.transcriptText ? `Transcript:\n${l.transcriptText}` : "");
@@ -392,6 +404,7 @@ const handlers: { [K in StudyToolName]: (input: z.infer<(typeof inputs)[K]>, sco
     const chunk = readChunk(body, input.offset, READ_CHARS);
     return {
       title,
+      class_id: classId,
       class_name: className,
       total_chars: body.length,
       offset: Math.max(0, input.offset),

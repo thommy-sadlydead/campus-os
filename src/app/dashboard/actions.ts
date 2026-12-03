@@ -14,6 +14,8 @@ import { startOfTzDay } from "@/lib/time";
 import { buildCrossAppPrompt } from "@/lib/cross-app-context";
 import { runStudyAgent } from "@/lib/study-agent/agent";
 import { HISTORY_MAX_QUESTION_CHARS, cleanHistory } from "@/lib/study-agent/text";
+import { isStudyGuideRequest } from "@/lib/study-guides";
+import { saveStudyGuide, type SavedNote } from "@/lib/study-guides-server";
 import { featuresFor } from "@/lib/features-server";
 import { addSampleClasses, isDemoAccount } from "@/lib/sample-classes";
 import { trialEndFrom } from "@/lib/billing";
@@ -157,6 +159,10 @@ export interface AskResult {
   asked?: string;
   /** Whether the conversation keeps this answer for follow-ups (not "AI is off", the limit or a failure). */
   remember: boolean;
+  /** Set when the answer was saved to a class's Notes (a study guide drawn from one class is, on its own). */
+  savedNote?: SavedNote;
+  /** The one class the answer drew on, which "Save to Notes" saves to; unset when it drew on several or none. */
+  noteClassId?: string;
 }
 
 /**
@@ -190,7 +196,21 @@ export async function askCrossAppAction(question: string, history?: unknown): Pr
     history: cleanHistory(history),
   });
 
-  if (result) return { answer: result.answer, usedAi: true, sources: result.sources, asked: trimmed, remember: true };
+  if (result) {
+    // Notes belong to a class, so only an answer drawn from one class can be saved.
+    const noteClassId = result.classIds.length === 1 ? result.classIds[0] : undefined;
+    const savedNote =
+      noteClassId && isStudyGuideRequest({ question: trimmed }) ? await saveStudyGuide(user.id, noteClassId, result.answer, user.timezone) : null;
+    return {
+      answer: result.answer,
+      usedAi: true,
+      sources: result.sources,
+      asked: trimmed,
+      remember: true,
+      ...(noteClassId ? { noteClassId } : {}),
+      ...(savedNote ? { savedNote } : {}),
+    };
+  }
   return {
     answer: getAnthropicClient()
       ? `The assistant didn't answer just now. Try again in a moment. Here's what's on your plate meanwhile: ${deterministicSummary}`

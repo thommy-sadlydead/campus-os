@@ -12,6 +12,8 @@ import { formatDueLabel } from "@/lib/time";
 import { featuresFor } from "@/lib/features-server";
 import { revalidatePath } from "next/cache";
 import { SYLLABUS_HELP_SYSTEM, parseSyllabusHelp } from "@/lib/get-help";
+import { isStudyGuideRequest } from "@/lib/study-guides";
+import { saveAssistantNote, saveStudyGuide, type SavedNote } from "@/lib/study-guides-server";
 
 export interface ClassAssistantResult {
   answer: string;
@@ -25,6 +27,10 @@ export interface ClassAssistantResult {
    * real answers, false for "AI is off", the daily limit and failures.
    */
   remember: boolean;
+  /** Set when the answer was saved to the class's Notes (a study guide is, on its own). */
+  savedNote?: SavedNote;
+  /** The class "Save to Notes" would save this answer to. */
+  noteClassId?: string;
 }
 
 const QUICK_PROMPTS: Record<string, string> = {
@@ -115,7 +121,17 @@ export async function askClassAssistantAction(
   });
 
   if (result) {
-    return { answer: result.answer, usedAi: true, sources: result.sources, asked: question, remember: true };
+    // A study guide goes to the class's Notes too, apart from the student's own notes.
+    const savedNote = isStudyGuideRequest(input) ? await saveStudyGuide(user.id, classId, result.answer, user.timezone) : null;
+    return {
+      answer: result.answer,
+      usedAi: true,
+      sources: result.sources,
+      asked: question,
+      remember: true,
+      noteClassId: classId,
+      ...(savedNote ? { savedNote } : {}),
+    };
   }
 
   // With a key configured, a null answer means the call failed (timeout,
@@ -156,6 +172,33 @@ export async function askClassAssistantAction(
     ].join("\n"),
     usedAi: false,
   };
+}
+
+/**
+ * "Save to Notes" under an assistant's answer: saves it in the class's
+ * study guides, marked as the assistant's. Used by both the class assistant
+ * and Today's (whose answers name the one class they drew on). Everything
+ * here comes from the browser, so the class must be the student's and the
+ * text is just text (they can write any note they like anyway).
+ */
+export async function saveAnswerAsNoteAction(
+  classId: string,
+  input: { question?: string; answer?: string }
+): Promise<{ savedNote?: SavedNote; error?: string }> {
+  const user = await requireUser();
+  const answer = typeof input?.answer === "string" ? input.answer : "";
+  const question = typeof input?.question === "string" ? input.question : "";
+  try {
+    const savedNote = await saveAssistantNote(user.id, String(classId), answer, {
+      fallbackTitle: isStudyGuideRequest({ question }) ? "Study guide" : "From the assistant",
+      now: new Date(),
+      tz: user.timezone,
+    });
+    return savedNote ? { savedNote } : { error: "Couldn't save that to Notes." };
+  } catch (err) {
+    console.error("Saving an answer to Notes failed:", err);
+    return { error: "Couldn't save it just now. Try again in a moment." };
+  }
 }
 
 export type SyllabusHelpResult = { error?: string; found?: { professorEmail: string | null; officeHours: string | null } };

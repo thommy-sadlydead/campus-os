@@ -22,6 +22,7 @@ const obj = (properties: Record<string, Json>, required: string[] = Object.keys(
 });
 
 const SECURITY = [{ type: "oauth2", scopes: [OAUTH_SCOPE] }];
+const MADE_BY_ASSISTANT = bool("A study guide or answer Campus OS's own assistant wrote and the student saved, not their own notes");
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 
 const meeting = obj({
@@ -196,7 +197,7 @@ export const TOOLS: ToolDescriptor[] = [
       class: classSummary,
       assignments: arr(assignmentItem),
       exams: arr(examItem),
-      notes: arr(obj({ id: str(), title: str(), section: str(), from_lecture: bool(), pinned: bool() })),
+      notes: arr(obj({ id: str(), title: str(), section: str(), from_lecture: bool(), made_by_assistant: MADE_BY_ASSISTANT, pinned: bool() })),
       course_files: arr(obj({ id: str("Use with get_course_material"), title: str(), type: str() })),
       links: arr(obj({ title: str(), url: nullableStr() })),
     })
@@ -204,7 +205,7 @@ export const TOOLS: ToolDescriptor[] = [
   tool(
     "get_notes",
     "Read class notes",
-    "Use to read the student's notes for a class, including notes made from lecture recordings: for summaries, study guides, flashcards or quizzes based on what they actually covered. Pinned and recent notes come first. Long classes are cut to a size limit; ask for specific note_ids (from get_class) to read the rest.",
+    "Use to read the student's notes for a class, including notes made from lecture recordings: for summaries, study guides, flashcards or quizzes based on what they actually covered. Notes with made_by_assistant are study guides Campus OS's own assistant wrote and the student saved, not the student's notes. Pinned and recent notes come first. Long classes are cut to a size limit; ask for specific note_ids (from get_class) to read the rest.",
     obj(
       {
         class_id: classIdInput,
@@ -214,7 +215,7 @@ export const TOOLS: ToolDescriptor[] = [
     ),
     obj({
       class_name: str(),
-      notes: arr(obj({ id: str(), title: str(), section: str(), from_lecture: bool(), text: str("Markdown") })),
+      notes: arr(obj({ id: str(), title: str(), section: str(), from_lecture: bool(), made_by_assistant: MADE_BY_ASSISTANT, text: str("Markdown") })),
       truncated: bool("True when more notes exist than fit; their ids are in omitted_note_ids"),
       omitted_note_ids: arr(str()),
     })
@@ -263,8 +264,9 @@ export const TOOLS: ToolDescriptor[] = [
           class_id: str(),
           class_name: str(),
           title: str(),
+          made_by_assistant: MADE_BY_ASSISTANT,
           snippet: str(),
-        })
+        }, ["kind", "id", "class_id", "class_name", "title", "snippet"])
       ),
     })
   ),

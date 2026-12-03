@@ -4,7 +4,7 @@ import { getAnthropicClient } from "@/lib/anthropic";
 import { TUTOR_MODE_INSTRUCTIONS } from "@/lib/class-context";
 import { formatInTimeZone } from "date-fns-tz";
 import { StudyToolError, runStudyTool, studyTools, type StudyScope } from "@/lib/study-agent/tools";
-import type { ConversationTurn } from "@/lib/study-agent/text";
+import { CUT_OFF_NOTE, type ConversationTurn } from "@/lib/study-agent/text";
 
 // The study assistant behind "Ask about everything" (Today) and each class's
 // assistant. Instead of answering from a fixed bundle of context, it looks
@@ -44,6 +44,8 @@ const SYSTEM = [
   "- If the material isn't in Campus OS (no lecture notes or files for those topics), say so plainly and suggest what to add, " +
     "then help with what is there. You may explain general concepts from your own knowledge, but say which parts aren't from their materials.",
   "- Say where the material came from, briefly, by title (\"from Lecture 6: Enzymes and your Chapter 3 slides\").",
+  "- Notes marked as made by the assistant are study guides from earlier conversations that the student saved, not their own notes. " +
+    "Search leaves them out; read one only when the student asks about it, and never call it their notes.",
   "",
   "This may be a follow-up: the student's earlier questions and your answers come first. The lookups behind those answers " +
     "aren't kept, so look things up again when you need the material itself. Read \"make it shorter\", \"keep going\" or a bare " +
@@ -61,6 +63,8 @@ export interface StudyAgentResult {
   answer: string;
   /** Titles of what the assistant read, for a "Based on" line under the answer. */
   sources: string[];
+  /** The classes those items belong to (from Today, a guide is saved to Notes only when it drew on one class). */
+  classIds: string[];
 }
 
 interface Deps {
@@ -121,6 +125,7 @@ export async function runStudyAgent(
     { role: "user", content: [{ type: "text", text: `${context}\n\nQuestion: ${question}` }] },
   ];
   const sources = new Set<string>();
+  const classIds = new Set<string>();
 
   try {
     for (let round = 0; ; round++) {
@@ -141,7 +146,7 @@ export async function runStudyAgent(
       });
 
       if (response.stop_reason === "refusal") {
-        return { answer: "I can't help with that one. Try asking it a different way.", sources: [] };
+        return { answer: "I can't help with that one. Try asking it a different way.", sources: [], classIds: [] };
       }
       const toolUses = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
       if (response.stop_reason !== "tool_use" || toolUses.length === 0 || outOfRoom) {
@@ -151,8 +156,8 @@ export async function runStudyAgent(
           .join("")
           .trim();
         if (!text) return null;
-        const cutOff = response.stop_reason === "max_tokens" ? "\n\n*(This got cut off. Ask for the rest.)*" : "";
-        return { answer: text + cutOff, sources: [...sources] };
+        const cutOff = response.stop_reason === "max_tokens" ? CUT_OFF_NOTE : "";
+        return { answer: text + cutOff, sources: [...sources], classIds: [...classIds] };
       }
 
       // Thinking and fallback blocks go back exactly as they came.
@@ -161,7 +166,7 @@ export async function runStudyAgent(
         toolUses.map(async (use): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
           try {
             const content = await runTool(use.name, use.input, scope);
-            noteSource(use, content, sources);
+            noteSource(use, content, sources, classIds);
             return { type: "tool_result", tool_use_id: use.id, content };
           } catch (err) {
             if (!(err instanceof StudyToolError)) console.error(`Study tool ${use.name} failed:`, err);
@@ -178,16 +183,22 @@ export async function runStudyAgent(
   }
 }
 
-/** What the student will see listed as the answer's sources: the items and files the assistant actually opened. */
-function noteSource(use: Anthropic.Beta.BetaToolUseBlock, content: string, sources: Set<string>) {
+/**
+ * What the student will see listed as the answer's sources: the items and
+ * files the assistant actually opened, and the classes they belong to.
+ */
+function noteSource(use: Anthropic.Beta.BetaToolUseBlock, content: string, sources: Set<string>, classIds: Set<string>) {
   if (use.name !== "read_class_content" && use.name !== "get_work_item") return;
   try {
-    const parsed = JSON.parse(content) as { title?: string; name?: string };
+    const parsed = JSON.parse(content) as { title?: string; name?: string; class_id?: string };
     const title = parsed.title ?? parsed.name;
     if (title) sources.add(title);
+    if (parsed.class_id) classIds.add(parsed.class_id);
   } catch {
-    // A result cut at the size limit isn't valid JSON; its title is at the start.
+    // A result cut at the size limit isn't valid JSON; its title and class are at the start.
     const match = /"(?:title|name)":"((?:[^"\\]|\\.)*)"/.exec(content);
     if (match) sources.add(JSON.parse(`"${match[1]}"`));
+    const cls = /"class_id":"([^"\\]+)"/.exec(content);
+    if (cls) classIds.add(cls[1]);
   }
 }

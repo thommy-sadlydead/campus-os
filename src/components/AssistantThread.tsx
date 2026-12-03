@@ -6,8 +6,9 @@ import remarkGfm from "remark-gfm";
 import { MARKDOWN_CLASSNAME } from "@/lib/markdown";
 import { copyToClipboard } from "@/lib/clipboard";
 import { HISTORY_MAX_TURNS, type ConversationTurn } from "@/lib/study-agent/text";
+import type { SavedNote } from "@/lib/study-guides";
 import { AnswerSources } from "@/components/AnswerSources";
-import { CheckIcon, CopyIcon, SparkIcon } from "@/components/icons";
+import { CheckIcon, CopyIcon, PlusIcon, SparkIcon } from "@/components/icons";
 
 // A conversation with the study assistant (Today's "Ask about everything"
 // and each class's assistant). The browser holds it: each question goes to
@@ -22,6 +23,10 @@ export interface AssistantReply {
   sources?: string[];
   asked?: string;
   remember: boolean;
+  /** Set once the answer is in the class's Notes (a study guide is saved on its own). */
+  savedNote?: SavedNote;
+  /** The class "Save to Notes" saves to; unset when there's no one class (Today, drawing on several). */
+  noteClassId?: string;
 }
 
 export interface AssistantRequest {
@@ -43,6 +48,8 @@ export interface AssistantConversation {
   pending: boolean;
   ask: (request: AssistantRequest, label: string) => Promise<void>;
   reset: () => void;
+  /** Records that a turn's answer was saved to Notes, so it shows as saved from then on. */
+  markSaved: (turnId: number, savedNote: SavedNote) => void;
 }
 
 export function useAssistantConversation(
@@ -85,7 +92,11 @@ export function useAssistantConversation(
     setTurns([]);
   }
 
-  return { turns, pending: turns.some((t) => !t.reply), ask, reset };
+  function markSaved(turnId: number, savedNote: SavedNote) {
+    setTurns(current.current.map((t) => (t.id === turnId && t.reply ? { ...t, reply: { ...t.reply, savedNote } } : t)));
+  }
+
+  return { turns, pending: turns.some((t) => !t.reply), ask, reset, markSaved };
 }
 
 /**
@@ -98,6 +109,8 @@ export function AssistantThread({
   answerClassName,
   copyable = false,
   extraAction,
+  onSave,
+  openNote,
 }: {
   turns: AssistantTurn[];
   /** Shown while an answer is on its way. */
@@ -107,6 +120,10 @@ export function AssistantThread({
   copyable?: boolean;
   /** One more button under the latest answer (e.g. "Study this with ChatGPT"). */
   extraAction?: (turn: AssistantTurn) => ReactNode;
+  /** "Save to Notes" under a real answer that isn't saved yet; resolves to an error message, if any. */
+  onSave?: (turn: AssistantTurn) => Promise<string | undefined>;
+  /** The "Open" link or button after "Saved to Notes". */
+  openNote?: (saved: SavedNote) => ReactNode;
 }) {
   const lastRef = useRef<HTMLDivElement>(null);
   // Turns already on screen when this mounted (switching class tabs remounts
@@ -128,7 +145,14 @@ export function AssistantThread({
               {turn.label}
             </p>
             {turn.reply ? (
-              <Answer reply={turn.reply} className={answerClassName} copyable={copyable} extra={last ? extraAction?.(turn) : null} />
+              <Answer
+                reply={turn.reply}
+                className={answerClassName}
+                copyable={copyable}
+                extra={last ? extraAction?.(turn) : null}
+                onSave={onSave && turn.reply.usedAi && turn.reply.noteClassId && !turn.reply.savedNote ? () => onSave(turn) : undefined}
+                openNote={openNote}
+              />
             ) : (
               <div className={`flex items-center gap-2.5 text-sm text-ink-soft ${answerClassName}`} role="status">
                 <SparkIcon className="h-4 w-4 flex-none animate-pulse text-ink motion-reduce:animate-none" />
@@ -142,9 +166,34 @@ export function AssistantThread({
   );
 }
 
-function Answer({ reply, className, copyable, extra }: { reply: AssistantReply; className: string; copyable: boolean; extra: ReactNode }) {
+function Answer({
+  reply,
+  className,
+  copyable,
+  extra,
+  onSave,
+  openNote,
+}: {
+  reply: AssistantReply;
+  className: string;
+  copyable: boolean;
+  extra: ReactNode;
+  onSave?: () => Promise<string | undefined>;
+  openNote?: (saved: SavedNote) => ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  async function save() {
+    if (!onSave || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    const error = await onSave().catch(() => "Couldn't save it just now. Try again in a moment.");
+    setSaving(false);
+    if (error) setSaveError(error);
+  }
 
   async function copy() {
     const el = ref.current;
@@ -161,9 +210,25 @@ function Answer({ reply, className, copyable, extra }: { reply: AssistantReply; 
         <ReactMarkdown remarkPlugins={[remarkGfm]}>{reply.answer}</ReactMarkdown>
       </div>
       <AnswerSources sources={reply.sources} />
-      {(copyable || extra) && (
+      {reply.savedNote && (
+        <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-soft">
+          <CheckIcon className="h-3.5 w-3.5 flex-none text-ok" />
+          <span>
+            Saved to Notes as <span className="font-medium text-ink">“{reply.savedNote.title}”</span>, in Study guides
+          </span>
+          {openNote?.(reply.savedNote)}
+        </p>
+      )}
+      {saveError && <p className="mt-3 text-xs text-danger">{saveError}</p>}
+      {(copyable || extra || onSave) && (
         <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-border-soft pt-3">
           {extra}
+          {onSave && (
+            <button type="button" onClick={save} disabled={saving} className="btn btn-secondary btn-sm">
+              <PlusIcon className="h-4 w-4" />
+              {saving ? "Saving…" : "Save to Notes"}
+            </button>
+          )}
           {copyable && (
             <button type="button" onClick={copy} className="btn btn-secondary btn-sm">
               {copied ? <CheckIcon className="h-4 w-4 text-ok" /> : <CopyIcon className="h-4 w-4" />}

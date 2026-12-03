@@ -114,6 +114,9 @@ export function capText(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max)}\n[…cut at ${max} characters]`;
 }
 
+/** Added to an answer that ran out of room (see runStudyAgent). */
+export const CUT_OFF_NOTE = "\n\n*(This got cut off. Ask for the rest.)*";
+
 /** One earlier exchange in a conversation with the assistant: what was asked and what it answered. */
 export interface ConversationTurn {
   question: string;

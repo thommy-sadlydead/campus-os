@@ -471,6 +471,23 @@ no third-party auth.
   helpers; `tests/study-agent.test.ts` drives the loop with a scripted
   client. Other AI features (What now, breakdowns, flashcards, risk) still
   use one-shot `askClaude` on `ANTHROPIC_MODEL`.
+  - **Study guides are saved to Notes** (`src/lib/study-guides.ts`, pure and
+    tested; `study-guides-server.ts`): the "Make a study guide" button, or a
+    question that says "study guide", saves the answer on its own; any other
+    real answer has a "Save to Notes" button (`saveAnswerAsNoteAction`).
+    They're notes with `source` "ASSISTANT", in a "Study guides" section at
+    the top of the class's Notes tab, labeled "Made by the assistant". From
+    Today a guide is saved only when it drew on exactly one class (the
+    agent returns `classIds` from what it opened), and the save always
+    re-checks that the class is the student's. The assistant's own search
+    leaves these notes out, and ChatGPT/Claude see `made_by_assistant`, so
+    an AI guide is never passed off as the student's notes.
+  - **Checking it locally without a key:** the Anthropic SDK reads
+    `ANTHROPIC_BASE_URL`, so a tiny local server that answers
+    `POST /v1/messages` with a canned message stands in for Claude (any
+    placeholder `ANTHROPIC_API_KEY`). `scripts/check-mcp.mjs` needs `next dev`
+    (localhost test clients are refused in production mode) with
+    `APP_URL=http://localhost:3100` and `LMS_ALLOW_LOCAL_URLS=1`.
 - **AI permission**: `ai-consent.ts`. Every feature that sends a student's
   data to Anthropic or AssemblyAI checks `hasAiConsent(user)` on the server
   first (App Store guideline 5.1.2(i)). A new AI feature must too.
@@ -488,7 +505,7 @@ no third-party auth.
 ## Verifying a change before calling it done
 
 1. `npx tsc --noEmit` (after `npx prisma generate` if the schema changed)
-2. `npx vitest run` — 622 tests as of this writing across 56 files
+2. `npx vitest run` — 629 tests as of this writing across 57 files
 3. Clean build: `rm -rf .next && npx next build` (use `next build` directly
    to skip the `db push` the `npm run build` script triggers, if you're not
    ready to push schema changes yet)

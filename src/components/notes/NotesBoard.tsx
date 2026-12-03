@@ -16,7 +16,7 @@ import {
   toggleNotePinAction,
   moveNoteAction,
 } from "@/app/classes/[id]/actions";
-import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PinIcon, PlusIcon, SearchIcon, TrashIcon, XIcon } from "@/components/icons";
+import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PinIcon, PlusIcon, SearchIcon, SparkIcon, TrashIcon, XIcon } from "@/components/icons";
 
 const ICON_BUTTON =
   "flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition-colors hover:bg-surface-2 hover:text-ink";
@@ -30,6 +30,10 @@ export interface NotesBoardNote {
   updatedAt: string; // ISO
   // Set when this note holds a lecture's notes (src/lib/lecture-notes-sync.ts).
   lecture: { id: string; createdAt: string } | null;
+  // A study guide or answer the class assistant wrote and saved
+  // (src/lib/study-guides-server.ts), labeled so it's never mistaken for the
+  // student's own notes.
+  madeByAssistant: boolean;
 }
 
 export interface NotesBoardSection {
@@ -354,6 +358,19 @@ function NoteCard({
     </button>
   );
 
+  const assistantLabel = note.madeByAssistant && (
+    <span className="inline-flex items-center gap-1 text-xs font-medium text-ink-soft">
+      <SparkIcon className="h-3 w-3" />
+      Made by the assistant
+    </span>
+  );
+  const labels = (lectureLink || assistantLabel) && (
+    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+      {lectureLink}
+      {assistantLabel}
+    </div>
+  );
+
   if (isOpen && editing) {
     return (
       <li id={`note-${note.id}`} className="scroll-mt-4 rounded-xl border border-accent bg-surface p-3 shadow-[0_0_0_4px_var(--accent-ring)]">
@@ -430,7 +447,7 @@ function NoteCard({
             </button>
           </div>
         </div>
-        {lectureLink && <div className="mt-1">{lectureLink}</div>}
+        {labels}
         {note.bodyMarkdown.trim() ? (
           <div className={`mt-3 ${MARKDOWN_CLASSNAME}`}>
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{note.bodyMarkdown}</ReactMarkdown>
@@ -471,7 +488,7 @@ function NoteCard({
           )}
         </div>
       </div>
-      {lectureLink && <div className="mt-1">{lectureLink}</div>}
+      {labels}
     </li>
   );
 }

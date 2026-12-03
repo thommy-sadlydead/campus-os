@@ -3,15 +3,26 @@
 import { useState, type FormEvent } from "react";
 import { askCrossAppAction } from "@/app/dashboard/actions";
 import { ArrowRightIcon, SparkIcon } from "@/components/icons";
-import { AssistantThread, useAssistantConversation } from "@/components/AssistantThread";
+import { AssistantThread, useAssistantConversation, type AssistantTurn } from "@/components/AssistantThread";
+import { ShellLink } from "@/components/ShellLink";
+import { saveAnswerAsNoteAction } from "@/app/classes/[id]/ai-actions";
 
 const SUGGESTIONS = ["What should I do tonight?", "Help me study for my next quiz", "What's due this week?"];
 
 export function AskPanel() {
   const [question, setQuestion] = useState("");
-  const { turns, pending, ask, reset } = useAssistantConversation((request, history) =>
+  const { turns, pending, ask, reset, markSaved } = useAssistantConversation((request, history) =>
     askCrossAppAction(request.question ?? "", history)
   );
+
+  // Only offered when the answer drew on one class (noteClassId): notes belong to a class.
+  async function saveToNotes(turn: AssistantTurn) {
+    const reply = turn.reply;
+    if (!reply?.noteClassId) return "Couldn't save that to Notes.";
+    const result = await saveAnswerAsNoteAction(reply.noteClassId, { question: reply.asked ?? turn.label, answer: reply.answer });
+    if (result.savedNote) markSaved(turn.id, result.savedNote);
+    return result.error;
+  }
 
   function send(q: string) {
     const text = q.trim();
@@ -57,6 +68,15 @@ export function AskPanel() {
         turns={turns}
         workingText="Looking through your classes, notes and files… a study guide can take a minute or two."
         answerClassName="rounded-xl bg-surface-2 p-3.5"
+        onSave={saveToNotes}
+        openNote={(saved) => (
+          <ShellLink
+            href={`/classes/${encodeURIComponent(saved.classId)}?tab=Notes&note=${encodeURIComponent(saved.id)}`}
+            className="font-medium text-ink underline underline-offset-2"
+          >
+            Open
+          </ShellLink>
+        )}
       />
 
       {/* The question box sits at the bottom, with a round send button. */}

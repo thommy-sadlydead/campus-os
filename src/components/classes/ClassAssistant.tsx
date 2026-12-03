@@ -6,6 +6,7 @@ import { ChatIcon, ExternalIcon, SparkIcon } from "@/components/icons";
 import type { ChatGptStudyInfo } from "@/components/study/study-types";
 import { useFeature } from "@/components/FeaturesProvider";
 import { AssistantThread, type AssistantConversation, type AssistantTurn } from "@/components/AssistantThread";
+import { saveAnswerAsNoteAction } from "@/app/classes/[id]/ai-actions";
 
 const QUICK_ACTIONS: Array<{ key: string; label: string }> = [
   { key: "whats-due-next", label: "What is due next?" },
@@ -25,15 +26,26 @@ export function ClassAssistant({
   className,
   chatgpt,
   conversation,
+  onOpenNote,
 }: {
   className: string;
   /** For "Study this with ChatGPT" under an answer (see ChatGptStudyCard). */
   chatgpt?: ChatGptStudyInfo;
   conversation: AssistantConversation;
+  /** Opens a saved study guide in the Notes tab. */
+  onOpenNote: (noteId: string) => void;
 }) {
   const tutorMode = useFeature("tutor-mode");
   const [question, setQuestion] = useState("");
-  const { turns, pending, ask, reset } = conversation;
+  const { turns, pending, ask, reset, markSaved } = conversation;
+
+  async function saveToNotes(turn: AssistantTurn) {
+    const reply = turn.reply;
+    if (!reply?.noteClassId) return "Couldn't save that to Notes.";
+    const result = await saveAnswerAsNoteAction(reply.noteClassId, { question: reply.asked ?? turn.label, answer: reply.answer });
+    if (result.savedNote) markSaved(turn.id, result.savedNote);
+    return result.error;
+  }
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -109,6 +121,12 @@ export function ClassAssistant({
         answerClassName="rounded-lg bg-surface-2 p-4"
         copyable
         extraAction={followUp}
+        onSave={saveToNotes}
+        openNote={(saved) => (
+          <button type="button" onClick={() => onOpenNote(saved.id)} className="font-medium text-ink underline underline-offset-2">
+            Open
+          </button>
+        )}
       />
 
       <form onSubmit={onSubmit} className="relative mt-3 flex gap-2">

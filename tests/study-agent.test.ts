@@ -181,7 +181,11 @@ describe("runStudyAgent", () => {
 
     const result = await runStudyAgent("Help me study for my quiz tomorrow", scope, { client, runTool });
 
-    expect(result).toEqual({ answer: "## Quiz 4 study guide\n- Enzymes lower activation energy", sources: ["Quiz 4", "Lecture 6: Enzymes"] });
+    expect(result).toEqual({
+      answer: "## Quiz 4 study guide\n- Enzymes lower activation energy",
+      sources: ["Quiz 4", "Lecture 6: Enzymes"],
+      classIds: [],
+    });
     expect(calls).toEqual(["find_upcoming_work", "get_work_item", "read_class_content"]);
     expect(requests).toHaveLength(3);
     // The thinking block goes back exactly as it came, and both results share one user message.
@@ -275,6 +279,30 @@ describe("runStudyAgent", () => {
     expect(second.messages.slice(0, 5)).toEqual(first.messages);
     // The history isn't mutated.
     expect(history[1]).toEqual({ question: "Quiz me on it", answer: "Question 1: what do enzymes lower?" });
+  });
+
+  it("reports the classes of what it opened, even from a result cut at the size limit", async () => {
+    const { client } = scriptedClient([
+      {
+        stop_reason: "tool_use",
+        content: [
+          toolUse("t1", "get_work_item", { kind: "assignment", id: "a1" }),
+          toolUse("t2", "read_class_content", { kind: "lecture", id: "l1", offset: 0 }),
+          toolUse("t3", "search_class_content", { query: "enzymes", class_id: null }),
+        ],
+      },
+      { stop_reason: "end_turn", content: [text("## Guide")] },
+    ]);
+    const runTool = async (name: string) => {
+      if (name === "get_work_item") return JSON.stringify({ name: "Quiz 4", class_id: "bio", class_name: "Biology" });
+      // A read cut at the size limit: not valid JSON any more.
+      if (name === "read_class_content") return `{"title":"Lecture 6","class_id":"bio","class_name":"Biology","text":"…\n[…cut at 18000 characters]`;
+      // Search results name other classes, but nothing was opened from them.
+      return JSON.stringify({ results: [{ id: "m1", class_id: "chem", title: "Enzymes" }] });
+    };
+    const result = await runStudyAgent("Study guide for my quiz", scope, { client, runTool });
+    expect(result?.classIds).toEqual(["bio"]);
+    expect(result?.sources).toEqual(["Quiz 4", "Lecture 6"]);
   });
 
   it("notes when the answer was cut off", async () => {
