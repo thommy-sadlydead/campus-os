@@ -44,7 +44,10 @@ and `assets/`.
 ## Submitting
 
 1. platform.openai.com → Plugins → create a plugin and upload this folder
-   as a ZIP (`plugin.json`, `mcp.json` and `assets/`). The metadata can only
+   as a ZIP (`plugin.json`, `mcp.json` and `assets/`, at the top level of the
+   ZIP; not this README). From the repo root:
+   `(cd chatgpt-plugin && zip -r -X ../campus-os-chatgpt-plugin.zip plugin.json mcp.json assets -x '*.DS_Store')`
+   makes `campus-os-chatgpt-plugin.zip` (git ignores it). The metadata can only
    change by uploading a new ZIP. Its `category` is "Productivity": the
    portal rejected "Education" as unknown even though its own list has it.
 2. **Domain verification**: on the plugin's MCPs tab, Reconnect shows a

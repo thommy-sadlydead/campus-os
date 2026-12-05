@@ -23,6 +23,8 @@ coverage/
 # Chrome extension builds (scripts/build-extension.mjs)
 chrome-extension/dist-dev/
 chrome-extension/*.zip
+# The ChatGPT plugin's upload ZIP (chatgpt-plugin/README.md, Submitting)
+/campus-os-chatgpt-plugin.zip
 
 # Mac Catalyst Capacitor build scratch (ios/scripts/build-capacitor-catalyst.py)
 ios/build/
