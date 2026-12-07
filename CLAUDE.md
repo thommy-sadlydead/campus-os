@@ -356,7 +356,12 @@ no third-party auth.
     change, and check each LMS's help guide before changing a step.
   - Canvas makes student access tokens expire (30 days at most, since
     October 2026), so a Canvas connection needs a new token every month or
-    so: the sync then says to disconnect and connect again.
+    so. A 401 marks the sync report `needsNewToken`, and the Canvas page
+    then shows "Canvas needs a new access token": a link to the school's
+    `/profile/settings`, the steps, and a field that swaps the token in
+    place (`renewCanvasTokenAction`; checked against Canvas first, then it
+    syncs). No disconnecting; the address and everything synced stay. The
+    same field is under "Access token" on the page at any time.
 - **Fetching anything a user typed or pasted goes through
   `src/lib/lms/safe-fetch.ts`** (`fetchPublic`, `assertPublicHost`): public
   addresses only, checked when connecting and on every redirect, with size

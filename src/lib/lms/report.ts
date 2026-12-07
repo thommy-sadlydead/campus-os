@@ -28,14 +28,16 @@ export interface SyncReport {
   checkedOff?: number;
   /** Set when the whole sync failed; the rest is then empty. */
   error?: string;
+  /** The LMS refused the stored token or key (expired or deleted): the student has to paste a new one. */
+  needsNewToken?: boolean;
 }
 
 export function emptyReport(provider: LmsProvider, now: Date): SyncReport {
   return { provider, finishedAt: now.toISOString(), classes: [], skipped: [], reopened: [] };
 }
 
-export function failedReport(provider: LmsProvider, now: Date, error: string): SyncReport {
-  return { ...emptyReport(provider, now), error };
+export function failedReport(provider: LmsProvider, now: Date, error: string, needsNewToken = false): SyncReport {
+  return { ...emptyReport(provider, now), error, ...(needsNewToken ? { needsNewToken: true } : {}) };
 }
 
 function plural(count: number, word: string, many = `${word}s`): string {
@@ -65,6 +67,7 @@ export function parseReport(json: string | null | undefined): SyncReport | null 
       reopened: Array.isArray(value.reopened) ? value.reopened : [],
       ...(typeof value.checkedOff === "number" && value.checkedOff > 0 ? { checkedOff: value.checkedOff } : {}),
       ...(typeof value.error === "string" ? { error: value.error } : {}),
+      ...(value.needsNewToken === true ? { needsNewToken: true } : {}),
     };
   } catch {
     return null;

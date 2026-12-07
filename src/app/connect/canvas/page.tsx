@@ -16,9 +16,11 @@ import {
 } from "@/app/connect/canvas/actions";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { CardHeader } from "@/components/ui/CardHeader";
-import { parseReport } from "@/lib/lms/report";
-import { LayersIcon } from "@/components/icons";
+import { parseReport, type SyncReport } from "@/lib/lms/report";
+import { AlertIcon, ExternalIcon, LayersIcon, LockIcon } from "@/components/icons";
 import { BackToConnect } from "@/components/connect/BackToConnect";
+import { RenewCanvasTokenForm } from "@/components/connect/RenewCanvasTokenForm";
+import { SettingsRow } from "@/components/ui/SettingsRow";
 
 // continueCanvasMaterialSyncAction (invoked from MaterialSyncPanel) can now
 // process a scanned PDF via OCR mid-chunk — several sequential per-page
@@ -26,6 +28,40 @@ import { BackToConnect } from "@/components/connect/BackToConnect";
 // function duration. Matches the same need/pattern as
 // src/app/classes/[id]/page.tsx's maxDuration for lecture note generation.
 export const maxDuration = 300;
+
+/**
+ * Canvas refused the stored token on the last sync. Reports saved before
+ * `needsNewToken` existed only carry the message, so that counts too.
+ */
+function needsNewToken(report: SyncReport | null): boolean {
+  return !!report && (report.needsNewToken === true || !!report.error?.startsWith("Canvas stopped accepting your access token"));
+}
+
+/** How to make a new token, starting from a link straight to the student's own Canvas settings. */
+function NewTokenSteps({ baseUrl }: { baseUrl: string }) {
+  return (
+    <ConnectSteps
+      steps={[
+        <>
+          <a
+            href={`${baseUrl}/profile/settings`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-secondary btn-sm -mt-1"
+          >
+            Open your Canvas settings
+            <ExternalIcon className="h-3.5 w-3.5" />
+          </a>
+        </>,
+        <>
+          Scroll to <Ui>Approved Integrations</Ui>, click <Ui>+ New Access Token</Ui>, name it &quot;Campus OS&quot;, pick
+          the latest expiration date Canvas allows, and click <Ui>Generate Token</Ui>.
+        </>,
+        <>Copy the token (Canvas shows it only once) and paste it here.</>,
+      ]}
+    />
+  );
+}
 
 export default async function CanvasPage() {
   const user = await requireUser();
@@ -64,14 +100,17 @@ export default async function CanvasPage() {
             />
             <p className="mt-5 border-t border-border-soft pt-4 text-xs leading-relaxed text-ink-faint">
               Your token is encrypted before it&apos;s stored and is only used to read your courses. When it expires,
-              disconnect here and connect again with a new one (your classes stay). You can also delete the token in
-              Canvas under Approved Integrations.
+              this page asks for a new one: paste it in and your classes stay as they are. You can also delete the
+              token in Canvas under Approved Integrations.
             </p>
           </div>
         </div>
       </AppShell>
     );
   }
+
+  const report = parseReport(account.lastSyncReport);
+  const tokenRejected = needsNewToken(report);
 
   return (
     <AppShell active="/connect" userName={user.name ?? user.email}>
@@ -80,13 +119,18 @@ export default async function CanvasPage() {
         title="Canvas"
         description={
           <span className="inline-flex items-center gap-2">
-            <span aria-hidden className="dot bg-ok" />
-            Connected to {account.baseUrl}
+            <span aria-hidden className={`dot ${tokenRejected ? "bg-danger" : "bg-ok"}`} />
+            <span className="min-w-0 break-words">
+              Connected to {account.baseUrl}
+              {tokenRejected && " · needs a new token"}
+            </span>
           </span>
         }
         actions={
           <>
             <SyncButton
+              // A new token clears "Sync didn't finish" from before it was pasted.
+              key={tokenRejected ? "token-rejected" : "token-ok"}
               action={syncCanvasAction}
               lastSyncedLabel={
                 account.lastSyncedAt
@@ -101,9 +145,35 @@ export default async function CanvasPage() {
         }
       />
 
-      <SyncReportCard report={parseReport(account.lastSyncReport)} lmsName="Canvas" tz={user.timezone} />
+      {tokenRejected ? (
+        // Replaces the failed sync's report: this says what happened and how to fix it in one place.
+        <div className="card card-pad mb-6">
+          <CardHeader
+            icon={<AlertIcon className="h-[18px] w-[18px] text-danger" />}
+            title="Canvas needs a new access token"
+            description="Your token expired or was deleted, so Canvas stopped letting Campus OS in. Make a new one and paste it here. Your classes, notes and files stay as they are."
+          />
+          <NewTokenSteps baseUrl={account.baseUrl} />
+          <RenewCanvasTokenForm />
+        </div>
+      ) : (
+        <SyncReportCard report={report} lmsName="Canvas" tz={user.timezone} />
+      )}
 
       <MaterialSyncPanel lmsName="Canvas" start={startCanvasMaterialSyncAction} advance={continueCanvasMaterialSyncAction} />
+
+      {!tokenRejected && (
+        <div className="card mt-6 overflow-hidden">
+          <SettingsRow icon={<LockIcon className="h-[18px] w-[18px]" />} title="Access token" status="Replace">
+            <p className="text-sm leading-relaxed text-ink-soft">
+              Canvas tokens stop working on the expiration date picked when they were made. Paste a new one here
+              any time; nothing else changes.
+            </p>
+            <NewTokenSteps baseUrl={account.baseUrl} />
+            <RenewCanvasTokenForm />
+          </SettingsRow>
+        </div>
+      )}
     </AppShell>
   );
 }

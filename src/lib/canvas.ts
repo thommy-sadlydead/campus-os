@@ -225,10 +225,15 @@ export function describeCanvasCourseError(err: unknown): string {
   return "Couldn't reach Canvas for this course. Sync again in a minute.";
 }
 
+/** Canvas refused the stored token outright: it expired or was deleted, so the student has to make a new one. */
+export function canvasRejectedToken(err: unknown): boolean {
+  return err instanceof CanvasApiError && err.status === 401;
+}
+
 /** Why a whole sync failed: Canvas refused the token, couldn't be reached, or something broke partway. */
 export function describeCanvasSyncError(err: unknown): string {
-  if (err instanceof CanvasApiError && err.status === 401) {
-    return "Canvas stopped accepting your access token (it may have expired or been deleted). Disconnect, then connect again with a new token.";
+  if (canvasRejectedToken(err)) {
+    return "Canvas stopped accepting your access token (it may have expired or been deleted). Make a new one in Canvas and paste it on the Canvas page.";
   }
   if (err instanceof CanvasApiError) return describeCanvasConnectError(err);
   if (err instanceof Error && (err instanceof TypeError || err.name === "TimeoutError" || err.name === "AbortError")) {

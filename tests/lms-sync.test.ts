@@ -1,8 +1,16 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { applyLmsCourses, type LmsCourseInput } from "../src/lib/lms/apply";
 import { syncCanvasForUser } from "../src/lib/canvas-sync";
-import type { CanvasAssignment, CanvasCalendarEvent, CanvasConfig, CanvasCourse } from "../src/lib/canvas";
-import { emptyReport, parseReport, summarizeReport } from "../src/lib/lms/report";
+import {
+  CanvasApiError,
+  canvasRejectedToken,
+  describeCanvasSyncError,
+  type CanvasAssignment,
+  type CanvasCalendarEvent,
+  type CanvasConfig,
+  type CanvasCourse,
+} from "../src/lib/canvas";
+import { emptyReport, failedReport, parseReport, summarizeReport } from "../src/lib/lms/report";
 import { createFakePrisma } from "./helpers/fake-prisma";
 
 const NOW = new Date("2026-10-05T16:00:00Z");
@@ -441,5 +449,24 @@ describe("summarizeReport", () => {
     expect(parseReport(JSON.stringify(report))).toEqual(report);
     expect(parseReport("{not json")).toBeNull();
     expect(parseReport(null)).toBeNull();
+  });
+
+  it("keeps that the LMS wants a new token, and only when it does", () => {
+    const rejected = failedReport("canvas", NOW, "Canvas stopped accepting your access token.", true);
+    expect(parseReport(JSON.stringify(rejected))).toEqual({ ...emptyReport("canvas", NOW), error: rejected.error, needsNewToken: true });
+    const offline = failedReport("canvas", NOW, "Couldn't reach Canvas.");
+    expect(parseReport(JSON.stringify(offline))?.needsNewToken).toBeUndefined();
+    expect(parseReport(JSON.stringify({ ...offline, needsNewToken: "yes" }))?.needsNewToken).toBeUndefined();
+  });
+});
+
+describe("a Canvas token that stopped working", () => {
+  it("is a 401 from Canvas, and the reason says to paste a new one", () => {
+    const expired = new CanvasApiError(401, "Invalid access token.");
+    expect(canvasRejectedToken(expired)).toBe(true);
+    expect(describeCanvasSyncError(expired)).toMatch(/^Canvas stopped accepting your access token.*paste it on the Canvas page\.$/);
+    expect(canvasRejectedToken(new CanvasApiError(403, "Forbidden"))).toBe(false);
+    expect(canvasRejectedToken(new CanvasApiError(500, "Oops"))).toBe(false);
+    expect(canvasRejectedToken(new TypeError("fetch failed"))).toBe(false);
   });
 });

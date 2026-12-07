@@ -4,7 +4,13 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { encryptSecret, decryptSecret } from "@/lib/crypto";
-import { describeCanvasConnectError, describeCanvasSyncError, fetchActiveCourses, type CanvasConfig } from "@/lib/canvas";
+import {
+  canvasRejectedToken,
+  describeCanvasConnectError,
+  describeCanvasSyncError,
+  fetchActiveCourses,
+  type CanvasConfig,
+} from "@/lib/canvas";
 import { syncCanvasForUser } from "@/lib/canvas-sync";
 import { gradesOn } from "@/lib/grade-records";
 import { canvasMaterialsSource } from "@/lib/canvas-materials-sync";
@@ -113,13 +119,49 @@ async function runCanvasSync(userId: string, cfg: CanvasConfig): Promise<SyncRep
     report = await syncCanvasForUser(prisma, userId, cfg, new Date(), { recordGrades: await gradesOn(prisma, userId) });
   } catch (err) {
     console.error(`Canvas sync failed for user ${userId}:`, err);
-    report = failedReport("canvas", new Date(), describeCanvasSyncError(err));
+    report = failedReport("canvas", new Date(), describeCanvasSyncError(err), canvasRejectedToken(err));
   }
   await prisma.canvasAccount.update({
     where: { userId },
     data: { lastSyncReport: JSON.stringify(report), ...(report.error ? {} : { lastSyncedAt: new Date() }) },
   });
   return report;
+}
+
+export type RenewCanvasTokenState = { error?: string } | undefined;
+
+/**
+ * Swaps in a new access token on the connected Canvas, for when the old one
+ * expired (students' tokens last 30 days at most). Keeps the school's
+ * address, so the student only pastes the token: no disconnecting. The
+ * token is checked against Canvas before it's saved, then the page syncs.
+ */
+export async function renewCanvasTokenAction(
+  _prev: RenewCanvasTokenState,
+  formData: FormData
+): Promise<RenewCanvasTokenState> {
+  const user = await requireUser();
+  const account = await prisma.canvasAccount.findUnique({ where: { userId: user.id } });
+  if (!account) return { error: "Canvas isn't connected anymore. Go back and connect it." };
+
+  const token = String(formData.get("accessToken") ?? "").trim();
+  if (!token) return { error: "Paste the new access token you made in Canvas." };
+  if (!(await consumeRateLimit(`lms-connect:${user.id}`, RATE_LIMITS.lmsConnect))) {
+    return { error: "That's a lot of tries in a short time. Wait a bit and try again." };
+  }
+
+  const cfg: CanvasConfig = { baseUrl: account.baseUrl, token };
+  try {
+    await fetchActiveCourses(cfg);
+  } catch (err) {
+    console.error("Canvas token check failed:", err);
+    return { error: describeCanvasConnectError(err) };
+  }
+
+  await prisma.canvasAccount.update({ where: { userId: user.id }, data: { accessTokenEnc: encryptSecret(token) } });
+  await runCanvasSync(user.id, cfg);
+  revalidateSyncedPages();
+  return undefined;
 }
 
 export interface SyncCanvasResult {
