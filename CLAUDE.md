@@ -266,7 +266,11 @@ no third-party auth.
   `PENDING → DISCOVERING → DOWNLOADING → READY/PARTIAL/FAILED`) follow
   this shape: a server action advances the state by one small bounded chunk
   and returns immediately; the client re-invokes it on an interval until
-  every tracked item reaches a terminal state. Lectures also advance
+  every tracked item reaches a terminal state. A class with no
+  `MaterialSyncState` row (one a later sync brought in; only connecting
+  and "Go fetch materials" queue classes) reports `NOT_FETCHED`, which
+  isn't stored and doesn't keep the panel polling
+  (`src/lib/material-sync-progress.ts`). Lectures also advance
   without a page open: AssemblyAI's webhook (production only) and
   `after()` from `next/server`, which runs note generation after the
   response instead of holding a request open for minutes.
@@ -510,7 +514,7 @@ no third-party auth.
 ## Verifying a change before calling it done
 
 1. `npx tsc --noEmit` (after `npx prisma generate` if the schema changed)
-2. `npx vitest run` — 629 tests as of this writing across 57 files
+2. `npx vitest run` — 633 tests as of this writing across 58 files
 3. Clean build: `rm -rf .next && npx next build` (use `next build` directly
    to skip the `db push` the `npm run build` script triggers, if you're not
    ready to push schema changes yet)

@@ -3,12 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { CourseSyncProgress } from "@/lib/materials-sync";
+import { isSettled, NOT_FETCHED } from "@/lib/material-sync-progress";
 import { CardHeader } from "@/components/ui/CardHeader";
 import { FileIcon } from "@/components/icons";
 
 const POLL_INTERVAL_MS = 3000;
 
 const STATUS_LABEL: Record<string, string> = {
+  [NOT_FETCHED]: "Not fetched yet",
   PENDING: "Queued",
   DISCOVERING: "Scanning materials…",
   DOWNLOADING: "Importing materials…",
@@ -18,6 +20,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const STATUS_TONE: Record<string, string> = {
+  [NOT_FETCHED]: "bg-surface-2 text-ink-faint",
   PENDING: "bg-surface-2 text-ink-soft",
   DISCOVERING: "bg-warn-soft text-warn",
   DOWNLOADING: "bg-warn-soft text-warn",
@@ -25,10 +28,6 @@ const STATUS_TONE: Record<string, string> = {
   PARTIAL: "bg-warn-soft text-warn",
   FAILED: "bg-danger-soft text-danger",
 };
-
-function isTerminal(status: string): boolean {
-  return status === "READY" || status === "PARTIAL" || status === "FAILED";
-}
 
 /**
  * Self-contained, like SyncButton — fetches its own status via the LMS's
@@ -38,7 +37,8 @@ function isTerminal(status: string): boolean {
  * any course isn't in a terminal state yet: right after a fresh connect
  * (the connect action queues every course before this ever mounts), and
  * also on every later page visit, so a sync interrupted by a closed tab
- * picks back up instead of staying stuck.
+ * picks back up instead of staying stuck. A class that was never queued
+ * (NOT_FETCHED) doesn't keep it polling: it waits for the button.
  */
 export function MaterialSyncPanel({
   lmsName,
@@ -85,7 +85,7 @@ export function MaterialSyncPanel({
       }
       if (cancelled) return;
       setCourses(result);
-      if (result.some((c) => !isTerminal(c.status))) {
+      if (result.some((c) => !isSettled(c.status))) {
         timeoutId = setTimeout(pollOnce, POLL_INTERVAL_MS);
       }
     }
@@ -113,7 +113,7 @@ export function MaterialSyncPanel({
     }
   }
 
-  const polling = courses !== null && courses.some((c) => !isTerminal(c.status));
+  const polling = courses !== null && courses.some((c) => !isSettled(c.status));
 
   return (
     <div className="card card-pad">

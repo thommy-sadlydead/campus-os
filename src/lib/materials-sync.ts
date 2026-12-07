@@ -23,6 +23,7 @@ import {
 import { extractDocumentText } from "./office-text";
 import { ocrPdf } from "./pdf-ocr";
 import { MAX_MATERIAL_TITLE_LENGTH, MAX_MATERIAL_CONTENT_LENGTH } from "./lecture-notes";
+import { NOT_FETCHED } from "./material-sync-progress";
 
 // Brightspace and Blackboard materials come from the Chrome extension
 // (src/lib/lms/extension-import.ts), which reuses upsertMaterial and
@@ -316,6 +317,7 @@ export async function queueCourseMaterialSync(
 export interface CourseSyncProgress {
   classId: string;
   className: string;
+  /** The class's MaterialSyncState status, or NOT_FETCHED when it was never queued (material-sync-progress.ts). */
   status: string;
   resourcesFound: number;
   resourcesDone: number;
@@ -388,7 +390,7 @@ export async function advanceMaterialSync(
   return refreshed.map((c) => ({
     classId: c.id,
     className: c.name,
-    status: c.syncState?.status ?? "PENDING",
+    status: c.syncState?.status ?? NOT_FETCHED,
     resourcesFound: c.syncState?.resourcesFound ?? 0,
     resourcesDone: c.syncState?.resourcesDone ?? 0,
     resourcesFailed: c.syncState?.resourcesFailed ?? 0,
