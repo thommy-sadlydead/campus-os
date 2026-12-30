@@ -12,7 +12,7 @@ function mockAnthropicSdk(createImpl: () => Promise<{ content: Array<{ type: str
   vi.doMock("@anthropic-ai/sdk", () => ({
     default: class {
       static APIError = FakeAPIError;
-      messages = { create: vi.fn(createImpl) };
+      beta = { messages: { create: vi.fn(createImpl) } };
     },
   }));
 }
@@ -28,7 +28,7 @@ describe("ocrPdf", () => {
   it("returns null when no ANTHROPIC_API_KEY is configured, without attempting a request", async () => {
     delete process.env.ANTHROPIC_API_KEY;
     const createSpy = vi.fn();
-    vi.doMock("@anthropic-ai/sdk", () => ({ default: class { static APIError = FakeAPIError; messages = { create: createSpy }; } }));
+    vi.doMock("@anthropic-ai/sdk", () => ({ default: class { static APIError = FakeAPIError; beta = { messages: { create: createSpy } }; } }));
     vi.resetModules();
     const { ocrPdf } = await import("../src/lib/pdf-ocr");
 
@@ -40,7 +40,7 @@ describe("ocrPdf", () => {
   it("returns null without a request when the buffer exceeds Claude's document size limit", async () => {
     process.env.ANTHROPIC_API_KEY = "test-key";
     const createSpy = vi.fn();
-    vi.doMock("@anthropic-ai/sdk", () => ({ default: class { static APIError = FakeAPIError; messages = { create: createSpy }; } }));
+    vi.doMock("@anthropic-ai/sdk", () => ({ default: class { static APIError = FakeAPIError; beta = { messages: { create: createSpy } }; } }));
     vi.resetModules();
     const { ocrPdf, MAX_OCR_PDF_BYTES } = await import("../src/lib/pdf-ocr");
 
@@ -65,7 +65,7 @@ describe("ocrPdf", () => {
     const createSpy = vi.fn(async (_req: { messages: Array<{ content: Array<{ type: string }> }> }) => ({
       content: [{ type: "text", text: "ok" }],
     }));
-    vi.doMock("@anthropic-ai/sdk", () => ({ default: class { static APIError = FakeAPIError; messages = { create: createSpy }; } }));
+    vi.doMock("@anthropic-ai/sdk", () => ({ default: class { static APIError = FakeAPIError; beta = { messages: { create: createSpy } }; } }));
     vi.resetModules();
     const { ocrPdf } = await import("../src/lib/pdf-ocr");
 

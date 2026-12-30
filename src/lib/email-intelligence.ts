@@ -110,7 +110,7 @@ Newsletters, digests, event roundups and automated summaries (like Canvas's week
 
   const prompt = `From: ${email.fromName ?? ""} <${email.fromAddress}>\nSubject: ${email.subject}\nSent to a mailing list: ${email.isBulk ? "yes" : "no"}\n\n${email.bodyText || email.snippet}`;
 
-  const result = await askClaudeForJson<AiClassificationJson>({ system, prompt, maxTokens: 800 });
+  const result = await askClaudeForJson<AiClassificationJson>({ job: "short", system, prompt, maxTokens: 800 });
   if (!result) return null;
 
   // The model saw the class list. When it names no class, only a course
