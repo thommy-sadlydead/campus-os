@@ -5,7 +5,7 @@ import { deleteAssemblyAITranscripts, getAssemblyAIClient } from "@/lib/assembly
 import { getAnthropicClient, askClaudeForJson, requestText } from "@/lib/anthropic";
 import { MATERIALS_WITH_TEXT } from "@/lib/class-context";
 import { addLectureToNotes } from "@/lib/lecture-notes-sync";
-import { buildLectureNotesPrompt, MAX_MATERIALS_CHARS, type ClassMaterialInput } from "@/lib/lecture-notes";
+import { buildLectureNotesPrompt, MAX_LECTURE_HOURS, MAX_MATERIALS_CHARS, type ClassMaterialInput } from "@/lib/lecture-notes";
 import { enabledFeatures } from "@/lib/features";
 import { isDemoAccount } from "@/lib/sample-classes";
 
@@ -62,8 +62,17 @@ export function isAuthorizedTranscriptionWebhook(headers: Headers): boolean {
   return sent.length === expected.length && crypto.timingSafeEqual(Buffer.from(sent), Buffer.from(expected));
 }
 
-/** Sends a lecture's audio to AssemblyAI and marks it TRANSCRIBING (or FAILED with a reason). */
-export async function submitTranscription(lectureId: string, audioUrl: string): Promise<void> {
+const MAX_LECTURE_MS = MAX_LECTURE_HOURS * 60 * 60 * 1000;
+
+/**
+ * Sends a lecture's audio to AssemblyAI and marks it TRANSCRIBING (or FAILED
+ * with a reason). Only the first MAX_LECTURE_HOURS are transcribed.
+ *
+ * AssemblyAI doesn't document what it does with an end point past the end of
+ * the audio, which is where the cap falls for nearly every lecture. Should it
+ * ever refuse one, the audio goes again without it, here or in advanceLecture.
+ */
+export async function submitTranscription(lectureId: string, audioUrl: string, { capped = true } = {}): Promise<void> {
   const assemblyai = getAssemblyAIClient();
   if (!assemblyai) {
     await prisma.lecture.update({
@@ -73,13 +82,20 @@ export async function submitTranscription(lectureId: string, audioUrl: string): 
     return;
   }
   try {
-    const transcript = await assemblyai.transcripts.submit({ audio_url: audioUrl, ...transcriptionWebhook() });
+    const transcript = await assemblyai.transcripts.submit({
+      audio_url: audioUrl,
+      ...(capped && { audio_end_at: MAX_LECTURE_MS }),
+      ...transcriptionWebhook(),
+    });
     await prisma.lecture.update({
       where: { id: lectureId },
       data: { status: "TRANSCRIBING", assemblyaiId: transcript.id, errorMessage: null },
     });
   } catch (err) {
     console.error("Lecture transcription submit failed:", err);
+    if (capped && err instanceof Error && err.message.includes("audio_end_at")) {
+      return submitTranscription(lectureId, audioUrl, { capped: false });
+    }
     await prisma.lecture.update({
       where: { id: lectureId },
       data: { status: "FAILED", errorMessage: "Couldn't send the audio for transcription. Please try again." },
@@ -115,6 +131,17 @@ export async function advanceLecture(lectureId: string): Promise<void> {
     }
 
     if (transcript.status === "error") {
+      // See submitTranscription: one more try without the cap, unless the
+      // recording is known to be longer than it.
+      const maybeRefusedCap = transcript.audio_end_at && (transcript.audio_duration ?? 0) * 1000 <= MAX_LECTURE_MS;
+      if (maybeRefusedCap && lecture.audioUrl) {
+        const claimed = await prisma.lecture.updateMany({
+          where: { id: lecture.id, status: "TRANSCRIBING", assemblyaiId: lecture.assemblyaiId },
+          data: { status: "UPLOADED" },
+        });
+        if (claimed.count > 0) await submitTranscription(lecture.id, lecture.audioUrl, { capped: false });
+        return;
+      }
       await prisma.lecture.updateMany({
         where: { id: lecture.id, status: "TRANSCRIBING" },
         data: { status: "FAILED", errorMessage: transcript.error || "Transcription failed." },

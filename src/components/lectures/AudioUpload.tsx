@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type DragEvent } from "react";
-import { audioTypeForFile } from "@/lib/lecture-notes";
+import { audioTypeForFile, MAX_LECTURE_HOURS } from "@/lib/lecture-notes";
 import { saveLectureAudio } from "./save-lecture-audio";
 import { FileIcon, UploadIcon } from "@/components/icons";
 
@@ -100,7 +100,7 @@ export function AudioUpload({ classId, onSaved }: { classId: string | null; onSa
             >
               Choose a recording
             </button>
-            <p className="text-xs text-ink-faint">or drop an audio file here</p>
+            <p className="text-xs text-ink-faint">or drop an audio file here. Up to {MAX_LECTURE_HOURS} hours are transcribed.</p>
           </>
         )}
         <input
