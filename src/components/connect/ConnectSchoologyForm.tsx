@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
-import { connectSchoologyAction, type ConnectSchoologyState } from "@/app/connect/schoology/actions";
+import { connectSchoologyAction } from "@/app/connect/schoology/actions";
+import { useConnectForm } from "@/components/connect/connect-form";
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -14,10 +14,10 @@ function SubmitButton() {
 }
 
 export function ConnectSchoologyForm() {
-  const [state, formAction] = useActionState<ConnectSchoologyState, FormData>(connectSchoologyAction, undefined);
+  const { state, form } = useConnectForm(connectSchoologyAction);
 
   return (
-    <form action={formAction} className="mt-5 flex flex-col gap-4">
+    <form {...form} className="mt-5 flex flex-col gap-4">
       <div className="flex flex-col">
         <label htmlFor="domain" className="field-label">
           Schoology address
@@ -69,7 +69,11 @@ export function ConnectSchoologyForm() {
         />
       </div>
 
-      {state?.error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{state.error}</p>}
+      {state?.error && (
+        <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
+          {state.error}
+        </p>
+      )}
 
       <SubmitButton />
     </form>

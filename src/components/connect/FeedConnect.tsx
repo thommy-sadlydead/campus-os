@@ -9,6 +9,7 @@ import {
   saveFeedCoursesAction,
   type FeedPreviewResult,
 } from "@/app/connect/feed-actions";
+import { orConnectionError } from "@/components/connect/connect-form";
 import type { FeedProvider } from "@/lib/lms/providers";
 import { PlusIcon, XIcon } from "@/components/icons";
 
@@ -94,25 +95,25 @@ export function FeedConnect({
   }
 
   function check() {
-    startTransition(async () => show(await previewFeedAction(provider, urls)));
+    startTransition(async () => show(await orConnectionError(previewFeedAction(provider, urls))));
   }
 
   function openEditor() {
     setEditing(true);
     setMessage(null);
-    startTransition(async () => show(await previewSavedFeedAction(provider)));
+    startTransition(async () => show(await orConnectionError(previewSavedFeedAction(provider))));
   }
 
   function save() {
     if (!rows) return;
     startTransition(async () => {
       if (mode === "connect") {
-        const result = await connectFeedAction(provider, urls, choicesFrom(rows));
+        const result = await orConnectionError(connectFeedAction(provider, urls, choicesFrom(rows)));
         if (result.error) setError(result.error);
         else router.refresh();
         return;
       }
-      const result = await saveFeedCoursesAction(provider, choicesFrom(rows));
+      const result = await orConnectionError(saveFeedCoursesAction(provider, choicesFrom(rows)));
       if (result.error) {
         setError(result.error);
         return;
@@ -148,7 +149,7 @@ export function FeedConnect({
         <div className="mt-4">
           {error ? (
             <div className="flex flex-col items-start gap-3">
-              <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>
+              <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>
               <button
                 type="button"
                 onClick={() => {
@@ -212,7 +213,7 @@ export function FeedConnect({
         <p className="text-xs text-ink-faint">
           One link for all your courses is best. Add more only if your courses each have their own.
         </p>
-        {error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
+        {error && <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
         <button
           type="button"
           onClick={check}
@@ -276,7 +277,7 @@ export function FeedConnect({
           class meetings and &quot;available from&quot; dates.
         </p>
       )}
-      {error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
       <div className="mt-1 flex gap-2">
         <button
           type="button"
