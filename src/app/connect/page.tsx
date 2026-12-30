@@ -5,14 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ArrowRightIcon, CheckIcon, XIcon } from "@/components/icons";
 import { getConnections } from "@/lib/lms/connections";
-import { EXTENSION_CAPABILITIES, LMS_PROVIDERS, LMS_PROVIDER_INFO, capabilitiesFor, isFeedProvider, type LmsProvider } from "@/lib/lms/providers";
-
-const HOW: Record<LmsProvider, string> = {
-  canvas: "With an access token you make in Canvas's settings.",
-  schoology: "With the API key on your school's Schoology /api page.",
-  brightspace: "With the Campus OS extension for Chrome, or your calendar link.",
-  blackboard: "With the Campus OS extension for Chrome, or your calendar link.",
-};
+import { EXTENSION_CAPABILITIES, LMS_PROVIDERS, LMS_PROVIDER_INFO, capabilitiesFor, howToConnect, isFeedProvider } from "@/lib/lms/providers";
 
 function Feature({ yes, children }: { yes: boolean; children: React.ReactNode }) {
   return (
@@ -30,6 +23,7 @@ function Feature({ yes, children }: { yes: boolean; children: React.ReactNode })
 export default async function ConnectPage() {
   const user = await requireUser();
   const connections = await getConnections(user.id);
+  const extensionReady = !!process.env.CHROME_EXTENSION_URL?.trim();
   const connected = new Map(connections.map((c) => [c.provider, c]));
 
   return (
@@ -43,8 +37,8 @@ export default async function ConnectPage() {
         {LMS_PROVIDERS.map((provider) => {
           const info = LMS_PROVIDER_INFO[provider];
           const connection = connected.get(provider);
-          // Brightspace and Blackboard: what the extension brings in, unless this account uses the calendar link.
-          const capabilities = connection ? capabilitiesFor(provider, connection.method) : isFeedProvider(provider) ? EXTENSION_CAPABILITIES : info.capabilities;
+          // Brightspace and Blackboard: what the extension brings in once it can be installed, unless this account uses the calendar link.
+          const capabilities = connection ? capabilitiesFor(provider, connection.method) : extensionReady && isFeedProvider(provider) ? EXTENSION_CAPABILITIES : info.capabilities;
           return (
             <Link
               key={provider}
@@ -54,7 +48,7 @@ export default async function ConnectPage() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h2 className="text-[17px] font-semibold text-ink">{info.fullName}</h2>
-                  <p className="mt-0.5 text-[13px] leading-snug text-ink-faint">{HOW[provider]}</p>
+                  <p className="mt-0.5 text-[13px] leading-snug text-ink-faint">{howToConnect(provider, extensionReady)}</p>
                 </div>
                 {connection && (
                   <span className="badge flex-none bg-ok-soft text-ok">
@@ -90,10 +84,10 @@ export default async function ConnectPage() {
       </div>
 
       <p className="mt-6 max-w-2xl text-xs leading-relaxed text-ink-faint">
-        Brightspace and Blackboard don&apos;t give students their own API keys, so the Campus OS extension for Chrome reads
-        them with the sign-in you already have there, only after you choose your courses. No Chrome on a computer? Your
-        calendar link brings in classes, due dates and exams instead. Not sure which one your school uses? It&apos;s the
-        site where your professors post assignments.
+        {extensionReady
+          ? "Brightspace and Blackboard don't give students their own API keys, so the Campus OS extension for Chrome reads them with the sign-in you already have there, only after you choose your courses. No Chrome on a computer? Your calendar link brings in classes, due dates and exams instead."
+          : "Brightspace and Blackboard don't give students their own API keys, so your calendar link brings in classes, due dates and exams."}{" "}
+        Not sure which one your school uses? It&apos;s the site where your professors post assignments.
       </p>
     </AppShell>
   );

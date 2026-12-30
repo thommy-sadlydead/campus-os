@@ -21,8 +21,8 @@ import { getConnections } from "@/lib/lms/connections";
 import { namesWithoutSubmissionStatus } from "@/lib/lms/providers";
 import { isDemoAccount } from "@/lib/sample-classes";
 import { gmailOpenTo } from "@/lib/gmail-access";
-import { SampleClassesButton } from "@/components/demo/SampleClassesButton";
-import { ArrowRightIcon, BookIcon, CalendarIcon, ChevronRightIcon, LayersIcon, MailIcon } from "@/components/icons";
+import { FirstClassesCard } from "@/components/dashboard/FirstClassesCard";
+import { ChevronRightIcon, MailIcon } from "@/components/icons";
 import { featuresFor } from "@/lib/features-server";
 import { needsFeaturePick } from "@/lib/features";
 import { FeatureChooserCard } from "@/components/dashboard/FeatureChooserCard";
@@ -179,93 +179,17 @@ export default async function DashboardPage() {
   }
 
   // A brand-new account has nothing to rank yet; a green "on track" status
-  // would be wrong, so it gets a welcome with the first step instead.
+  // would be wrong, so it gets the first step instead.
   if (classCount === 0) {
-    const steps = [
-      {
-        Icon: LayersIcon,
-        title: "Connect your classes",
-        body: "From Canvas, Schoology, Brightspace or Blackboard. You'll paste a key or a calendar link, and the page shows you where to find it.",
-      },
-      {
-        Icon: CalendarIcon,
-        title: "Add your class times",
-        body: "On the Schedule page, so Record knows which class you're in.",
-      },
-      ...(gmailOpenTo(user.email)
-        ? [
-            {
-              Icon: MailIcon,
-              title: "Optional: connect your school email",
-              body: "To catch due-date and room changes your professors send.",
-            },
-          ]
-        : []),
-    ];
     return (
       <AppShell active="/dashboard" userName={user.name ?? user.email}>
-        <div className="mx-auto max-w-xl pt-2 sm:pt-6">
-          <div className="card card-pad relative overflow-hidden sm:p-8">
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-x-0 top-0 h-40"
-              style={{
-                background:
-                  "radial-gradient(70% 100% at 10% 0%, var(--glow-1), transparent 70%), radial-gradient(60% 100% at 95% 0%, var(--glow-2), transparent 70%)",
-              }}
-            />
-            <div className="relative">
-              <span
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-ink text-surface"
-              >
-                <BookIcon className="h-[22px] w-[22px]" />
-              </span>
-              <p className="eyebrow mt-5">Welcome to Campus OS</p>
-              <h1 className="mt-1.5 font-display text-2xl font-semibold text-ink sm:text-[28px]">Let&apos;s bring in your classes</h1>
-              <p className="mt-2 text-[15px] leading-relaxed text-ink-soft">
-                Your dashboard is built from your school&apos;s course site: classes, assignments, due dates and
-                more. Setting it up takes about a minute.
-              </p>
-              <ol className="mt-6 flex flex-col gap-4">
-                {steps.map(({ Icon, title, body }, i) => (
-                  <li key={title} className="flex gap-3.5">
-                    <span className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-surface-2 text-[13px] font-semibold text-ink-soft ring-1 ring-border-soft">
-                      {i + 1}
-                    </span>
-                    <div className="pt-1">
-                      <p className="flex items-center gap-2 text-sm font-semibold text-ink">
-                        <Icon className="h-4 w-4 text-ink-faint" />
-                        {title}
-                      </p>
-                      <p className="mt-0.5 text-sm leading-relaxed text-ink-soft">{body}</p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-              <Link href="/connect" className="btn btn-primary btn-lg mt-7 w-full sm:w-auto">
-                Connect your classes
-                <ArrowRightIcon className="h-4 w-4" />
-              </Link>
-              {!user.featuresChosenAt && (
-                <p className="mt-4 text-sm text-ink-soft">
-                  <Link href="/welcome?new=1" className="font-medium text-ink underline decoration-border underline-offset-2 hover:decoration-ink">
-                    Pick which features you want
-                  </Link>{" "}
-                  so Campus OS shows only what you&apos;ll use.
-                </p>
-              )}
-              {isDemoAccount(user.email) && (
-                <div className="mt-6 border-t border-border-soft pt-5">
-                  <p className="mb-3 text-sm text-ink-soft">
-                    This is the App Store review account. Fill it with made-up classes to try everything without a school
-                    login.
-                  </p>
-                  <SampleClassesButton label="Add sample classes" />
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <FirstClassesCard
+          connected={connections.map((c) => c.provider)}
+          extensionReady={!!process.env.CHROME_EXTENSION_URL?.trim()}
+          emailOpen={gmailOpenTo(user.email)}
+          pickFeatures={!user.featuresChosenAt}
+          demo={demo}
+        />
       </AppShell>
     );
   }
