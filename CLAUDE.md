@@ -127,7 +127,7 @@ it reads, say) — make it additive, or tolerate a short window.
 
 ## Tech stack
 
-Next.js 15.5.27 (App Router, Server Actions), React 19, Prisma 5.22 (through
+Next.js 15.5.31 (App Router, Server Actions), React 19, Prisma 5.22 (through
 `@prisma/adapter-pg` and `pg`) +
 PostgreSQL, Zod, Tailwind (no typography plugin — manual `[&_x]:`
 child-selector utilities in `src/lib/markdown.ts`'s `MARKDOWN_CLASSNAME`),
