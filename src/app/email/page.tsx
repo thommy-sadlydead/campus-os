@@ -65,7 +65,8 @@ export default async function EmailPage({
             {[
               "You sign in on Google's own screen, so Campus OS never sees your password.",
               "Campus OS can only read email. It can't send, delete or change anything in your inbox.",
-              "It looks at your recent inbox and keeps only school-related messages.",
+              "It reads your inbox from the last 60 days, and new messages when you sync. It keeps the text of school-related messages only.",
+              "With AI features on, the messages it reads, including personal ones, go to Anthropic (Claude) to work out which are about school. With AI off in Account, none do.",
               "If an email changes a due date or room, Campus OS asks you before updating anything.",
             ].map((line) => (
               <li key={line} className="flex gap-2.5">

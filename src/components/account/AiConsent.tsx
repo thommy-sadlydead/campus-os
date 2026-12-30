@@ -14,8 +14,10 @@ export function AiDisclosure() {
       <ul className="flex list-disc flex-col gap-1 pl-5">
         <li>
           <strong className="text-ink">Anthropic (Claude)</strong> gets your class content (notes, assignments,
-          course files and lecture transcripts), your school emails, and what you type to the assistant,
-          to write notes and flashcards, sort email, break down assignments and answer questions.
+          course files and lecture transcripts) and what you type to the assistant, to write notes and flashcards,
+          break down assignments and answer questions. If you connect Gmail, it also gets the sender, subject and
+          text of each new message in your inbox, <strong className="text-ink">including personal ones</strong>, to
+          work out which are about school.
         </li>
         <li>
           <strong className="text-ink">AssemblyAI</strong> gets your lecture recordings, to write the transcripts.

@@ -32,7 +32,7 @@ export default function PrivacyPage() {
         <header>
           <p className="eyebrow">Legal</p>
           <h1 className="mt-2 font-display text-3xl font-semibold text-ink sm:text-4xl">Privacy policy</h1>
-          <p className="mt-1 text-xs text-ink-faint">Last updated November 27, 2026</p>
+          <p className="mt-1 text-xs text-ink-faint">Last updated December 30, 2026</p>
           <p className="mt-4">
             Campus OS is a personal academic organizer. It pulls your classes and assignments from your school&apos;s
             learning system (Canvas, Schoology, D2L Brightspace or Blackboard), reads
@@ -79,7 +79,9 @@ export default function PrivacyPage() {
               <strong className="text-ink">Gmail, if you connect it:</strong> read-only access tokens (encrypted). Each
               sync reads the inbox messages from the last 60 days that it hasn&apos;t seen yet. For school-related
               messages it keeps the sender, subject, date, a short summary and the message text. For everything else it
-              keeps only the sender, subject and date, so it can skip that message next time.
+              keeps only the sender, subject and date, so it can skip that message next time. With AI features on,
+              Anthropic does this sorting, so it receives all of these messages, not only the school-related ones (see
+              Outside services).
             </li>
             <li>
               <strong className="text-ink">Lectures:</strong> audio you record in the app or upload, stored in Vercel
@@ -127,7 +129,9 @@ export default function PrivacyPage() {
             <li>
               <strong className="text-ink">Anthropic (Claude)</strong> writes AI answers, lecture notes, flashcards and
               assignment breakdowns, sorts email, reads scanned PDFs, and finds office hours in a syllabus when you ask. It receives only what each feature
-              needs, such as a class&apos;s notes and assignments, an email&apos;s text, or a lecture transcript.
+              needs, such as a class&apos;s notes and assignments or a lecture transcript. If you connect Gmail with AI
+              features on, it receives the sender, subject and text of each inbox message a sync reads, including
+              personal ones, to tell which are about school.
               Anthropic{" "}
               <a
                 href="https://privacy.anthropic.com/en/articles/7996868-i-want-to-opt-out-of-my-prompts-and-results-being-used-for-training-models"
