@@ -1,11 +1,17 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { inviteCodeRequired, isSignupOpen } from "@/lib/signup";
 import { TRIAL_DAYS } from "@/lib/billing";
+import { HOME_TITLE } from "@/lib/site";
 import { Logo } from "@/components/Logo";
 import { BrandBackdrop } from "@/components/ui/BrandBackdrop";
 import { ArrowRightIcon, CalendarIcon, LayersIcon, MicIcon, SparkIcon } from "@/components/icons";
+
+// The same page also answers on the vercel.app address; the canonical link
+// tells search engines which one to show.
+export const metadata: Metadata = { title: HOME_TITLE, alternates: { canonical: "/" } };
 
 // Signed-in users go straight to their dashboard. Everyone else gets a
 // public page saying what Campus OS is: Google's OAuth verification needs a

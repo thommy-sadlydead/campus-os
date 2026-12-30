@@ -153,7 +153,7 @@ no third-party auth.
   (`src/app/icon.png`, `src/app/apple-icon.png`, `public/icons/`, the iOS
   `AppIcon` and `LaunchIcon`, `chrome-extension/icons/`,
   `chatgpt-plugin/assets/` plus its `brandColor`, `claude-plugin/assets/`),
-  `native-shell/offline.html`
+  `native-shell/offline.html`, `src/app/opengraph-image.png` (the link preview)
   and `logoMark` in `scripts/connect-videos/cw.js`. The PNGs were recolored
   from the old brown-orange files at the same sizes; there's no source SVG
   for them. Bump `CACHE_VERSION` in `public/sw.js` when an icon changes.
