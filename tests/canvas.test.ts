@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { classifyCanvasUrl, fetchActiveCourses, fetchCourseFiles, CanvasApiError, type CanvasConfig } from "../src/lib/canvas";
+import {
+  classifyCanvasUrl,
+  describeCanvasCourseError,
+  fetchActiveCourses,
+  fetchCourseAssignments,
+  fetchCourseFiles,
+  CanvasApiError,
+  type CanvasConfig,
+} from "../src/lib/canvas";
 
 const CANVAS_BASE = "https://cedarville.instructure.com";
 
@@ -127,6 +135,45 @@ describe("Canvas API retry/backoff", () => {
     expect(courses).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   }, 10_000);
+
+  // Canvas's own answer to too many requests (request_throttle.rb in instructure/canvas-lms).
+  const slowDown = () => new Response("403 Forbidden (Rate Limit Exceeded)\n", { status: 403, headers: { "retry-after": "0" } });
+
+  it("retries the 403 Canvas sends when it's rate limiting, then succeeds", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse([{ id: 1, name: "ECON 101", course_code: "ECON-101" }]));
+    fetchMock.mockImplementationOnce(async () => slowDown());
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await fetchActiveCourses(cfg)).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("says to sync again later, not that students can't see the course, when Canvas keeps rate limiting", async () => {
+    const fetchMock = vi.fn(async () => slowDown());
+    vi.stubGlobal("fetch", fetchMock);
+
+    const err = await fetchCourseAssignments(cfg, 1).catch((e: unknown) => e);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(err).toMatchObject({ status: 429 });
+    expect(describeCanvasCourseError(err)).toContain("Sync again later");
+  });
+
+  it.each([
+    ["is a date", "Wed, 30 Dec 2026 19:00:00 GMT", 1000],
+    ["is very long", "3600", 30_000],
+  ])("waits a sensible time when Retry-After %s", async (_why, retryAfter, expected) => {
+    const waits: unknown[] = [];
+    vi.stubGlobal("setTimeout", (run: () => void, ms: number) => {
+      waits.push(ms);
+      queueMicrotask(run);
+    });
+    const fetchMock = vi.fn(async () => jsonResponse([]));
+    fetchMock.mockImplementationOnce(async () => new Response("", { status: 429, headers: { "retry-after": retryAfter } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchActiveCourses(cfg);
+    expect(waits).toEqual([expected]);
+  });
 
   it("does not retry a 403 — surfaces it immediately, in one call", async () => {
     const fetchMock = vi.fn(async () => new Response("forbidden", { status: 403 }));
