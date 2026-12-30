@@ -68,24 +68,47 @@ function backoffMs(attempt: number): number {
   return Math.min(1000 * 2 ** (attempt - 1), 8000);
 }
 
+/** How long to wait before trying again: Canvas's Retry-After in seconds (at most 30), else the usual backoff. */
+function retryWaitMs(res: Response, attempt: number): number {
+  const header = res.headers.get("retry-after");
+  const seconds = header === null ? NaN : Number(header); // NaN too when it's a date
+  return Number.isFinite(seconds) && seconds >= 0 ? Math.min(seconds, 30) * 1000 : backoffMs(attempt);
+}
+
+/**
+ * Canvas's docs say 429 for too many requests, but its code sends a 403
+ * unless a school changes a setting (request_throttle.rb in
+ * instructure/canvas-lms), and only the body tells it from "you can't see
+ * this". Returned as the 429 it means, so nothing downstream takes "slow
+ * down" for "not allowed".
+ */
+async function rateLimitAs429(res: Response): Promise<Response> {
+  if (res.status !== 403) return res;
+  const body = await res.clone().text().catch(() => "");
+  if (!/rate limit exceeded/i.test(body)) return res;
+  return new Response(body, { status: 429, statusText: "Too Many Requests", headers: res.headers });
+}
+
 /**
  * Every Canvas request goes through here. 401/403/404 are never retried —
  * they're permanent for this request, and the caller (a specific
  * resource's fetch, in the bulk sync) is expected to record that as a
  * per-resource failure rather than this function deciding the whole sync
- * should stop. 429 and 5xx retry with backoff (honoring Retry-After when
- * Canvas sends one); a network/timeout error retries the same way.
+ * should stop. Rate limiting (see rateLimitAs429) and 5xx retry with
+ * backoff (honoring Retry-After when Canvas sends one); a network/timeout
+ * error retries the same way.
  */
 async function canvasFetchWithRetry(url: string, token: string): Promise<Response> {
   let lastErr: unknown;
   for (let attempt = 1; attempt <= CANVAS_RETRY_ATTEMPTS; attempt++) {
     let res: Response;
     try {
-      res = await fetch(url, {
+      const answer = await fetch(url, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
         signal: AbortSignal.timeout(CANVAS_TIMEOUT_MS),
       });
+      res = await rateLimitAs429(answer);
     } catch (err) {
       lastErr = err;
       if (attempt === CANVAS_RETRY_ATTEMPTS) throw err;
@@ -93,8 +116,7 @@ async function canvasFetchWithRetry(url: string, token: string): Promise<Respons
       continue;
     }
     if ((res.status === 429 || res.status >= 500) && attempt < CANVAS_RETRY_ATTEMPTS) {
-      const retryAfter = res.headers.get("retry-after");
-      await sleep(retryAfter ? Number(retryAfter) * 1000 : backoffMs(attempt));
+      await sleep(retryWaitMs(res, attempt));
       continue;
     }
     return res;
