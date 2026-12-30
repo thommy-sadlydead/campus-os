@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
-import { connectCanvasAction, type ConnectCanvasState } from "@/app/connect/canvas/actions";
+import { connectCanvasAction } from "@/app/connect/canvas/actions";
+import { useConnectForm } from "@/components/connect/connect-form";
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -18,10 +18,10 @@ function SubmitButton() {
 }
 
 export function ConnectCanvasForm() {
-  const [state, formAction] = useActionState<ConnectCanvasState, FormData>(connectCanvasAction, undefined);
+  const { state, form } = useConnectForm(connectCanvasAction);
 
   return (
-    <form action={formAction} className="mt-5 flex flex-col gap-4">
+    <form {...form} className="mt-5 flex flex-col gap-4">
       <div className="flex flex-col">
         <label htmlFor="baseUrl" className="field-label">
           Canvas URL
@@ -57,7 +57,9 @@ export function ConnectCanvasForm() {
       </div>
 
       {state?.error && (
-        <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{state.error}</p>
+        <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
+          {state.error}
+        </p>
       )}
 
       <SubmitButton />

@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
-import { renewCanvasTokenAction, type RenewCanvasTokenState } from "@/app/connect/canvas/actions";
+import { renewCanvasTokenAction } from "@/app/connect/canvas/actions";
+import { useConnectForm } from "@/components/connect/connect-form";
 
 function SaveButton() {
   const { pending } = useFormStatus();
@@ -15,10 +15,10 @@ function SaveButton() {
 
 /** Pastes a new Canvas access token over the old one, keeping the school's address (renewCanvasTokenAction). */
 export function RenewCanvasTokenForm() {
-  const [state, formAction] = useActionState<RenewCanvasTokenState, FormData>(renewCanvasTokenAction, undefined);
+  const { state, form } = useConnectForm(renewCanvasTokenAction);
 
   return (
-    <form action={formAction} className="mt-5 flex flex-col">
+    <form {...form} className="mt-5 flex flex-col">
       <label htmlFor="newAccessToken" className="field-label">
         New access token
       </label>
@@ -34,7 +34,11 @@ export function RenewCanvasTokenForm() {
         />
         <SaveButton />
       </div>
-      {state?.error && <p className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{state.error}</p>}
+      {state?.error && (
+        <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
+          {state.error}
+        </p>
+      )}
     </form>
   );
 }
