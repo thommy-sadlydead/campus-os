@@ -201,15 +201,16 @@ export async function processCourseChunk(
   prisma: PrismaClient,
   source: MaterialsSource,
   cls: { id: string; lmsCourseId: string },
-  state: { id: string; status: string },
+  state: { id: string; status: string; startedAt: Date | null },
   options: MaterialSyncOptions
 ): Promise<void> {
-  const isFirstRun = state.status === "PENDING";
+  // One run is every chunk from queued (PENDING) to finished.
+  const runStartedAt = (state.status === "PENDING" ? null : state.startedAt) ?? new Date();
   const provider = source.provider;
 
   await prisma.materialSyncState.update({
     where: { id: state.id },
-    data: { status: "DISCOVERING", errorMessage: null, ...(isFirstRun ? { startedAt: new Date() } : {}) },
+    data: { status: "DISCOVERING", errorMessage: null, startedAt: runStartedAt },
   });
 
   let discovered: DiscoveredResource[];
@@ -235,7 +236,7 @@ export async function processCourseChunk(
 
   const existingRows = await prisma.classMaterial.findMany({
     where: { classId: cls.id, provider },
-    select: { lmsResourceId: true, lmsUpdatedAt: true, syncStatus: true },
+    select: { lmsResourceId: true, lmsUpdatedAt: true, syncStatus: true, lastSyncedAt: true },
   });
   const existingRecords: ExistingMaterialRecord[] = existingRows.flatMap((r) =>
     r.lmsResourceId === null ? [] : [{ resourceId: r.lmsResourceId, lmsUpdatedAt: r.lmsUpdatedAt, syncStatus: r.syncStatus }]
@@ -253,7 +254,17 @@ export async function processCourseChunk(
     });
   }
 
-  const pending = [...plan.toCreate, ...plan.toUpdate];
+  // A failure is stored with no timestamp so the next sync tries it again,
+  // which also makes planSync hand it back on the next chunk of this one.
+  // Each gets one try per run: otherwise a course with more failures than
+  // fit in a chunk never finished, downloading (and paying to OCR) the same
+  // files on every poll.
+  const failedThisRun = new Set(
+    existingRows
+      .filter((r) => r.syncStatus === "FAILED" && r.lastSyncedAt !== null && r.lastSyncedAt >= runStartedAt)
+      .map((r) => r.lmsResourceId)
+  );
+  const pending = [...plan.toCreate, ...plan.toUpdate].filter((r) => !failedThisRun.has(r.resourceId));
   const thisChunk = pending.slice(0, RESOURCES_PER_CHUNK);
 
   await prisma.materialSyncState.update({

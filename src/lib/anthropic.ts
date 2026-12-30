@@ -1,5 +1,6 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { aiRequest, type AiJob } from "@/lib/ai-models";
 import { parseJsonLoose } from "@/lib/json-text";
 
 let client: Anthropic | null | undefined;
@@ -12,12 +13,34 @@ export function getAnthropicClient(): Anthropic | null {
   return client;
 }
 
-// Override with ANTHROPIC_MODEL if you want a different tier/version — see
-// https://docs.claude.com/en/docs/about-claude/models for current model IDs.
-// Exported so code that calls the SDK directly instead of through askClaude
-// (lecture notes in lecture-pipeline.ts) stays on the same model Reece has
-// configured, instead of hardcoding a second default.
-export const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5";
+/**
+ * One request, on the model that suits the job (src/lib/ai-models.ts).
+ * Returns the answer's text: "" when there was none, or when the model
+ * declined partway (a partial answer is never kept). Throws on an API error.
+ */
+export async function requestText(
+  anthropic: Anthropic,
+  opts: { job: AiJob; system: string; content: Anthropic.Beta.BetaMessageContentParam; maxTokens: number },
+  options?: Anthropic.RequestOptions
+): Promise<string> {
+  const res = await anthropic.beta.messages.create(
+    {
+      ...aiRequest(opts.job, opts.maxTokens, { ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL }),
+      system: opts.system,
+      messages: [{ role: "user", content: opts.content }],
+    },
+    options
+  );
+  if (res.stop_reason === "refusal") {
+    console.error("Claude declined a request:", res.stop_details?.category ?? "no category");
+    return "";
+  }
+  return res.content
+    .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+    .map((b) => b.text)
+    .join("") // more than one block only when a fallback model picked up mid-answer
+    .trim();
+}
 
 /**
  * One-shot text completion with a system prompt. Returns null on any
@@ -26,6 +49,7 @@ export const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5";
  * fabricate, don't break if AI is unavailable" requirement.
  */
 export async function askClaude(opts: {
+  job: AiJob;
   system: string;
   prompt: string;
   maxTokens?: number;
@@ -33,14 +57,8 @@ export async function askClaude(opts: {
   const anthropic = getAnthropicClient();
   if (!anthropic) return null;
   try {
-    const res = await anthropic.messages.create({
-      model: MODEL,
-      max_tokens: opts.maxTokens ?? 500,
-      system: opts.system,
-      messages: [{ role: "user", content: opts.prompt }],
-    });
-    const block = res.content.find((b) => b.type === "text");
-    return block && block.type === "text" ? block.text.trim() : null;
+    const { job, system, prompt, maxTokens = 500 } = opts;
+    return (await requestText(anthropic, { job, system, content: prompt, maxTokens })) || null;
   } catch (err) {
     console.error("askClaude failed:", err);
     return null;
@@ -55,6 +73,7 @@ export async function askClaude(opts: {
  * it were real data.
  */
 export async function askClaudeForJson<T>(opts: {
+  job: AiJob;
   system: string;
   prompt: string;
   maxTokens?: number;

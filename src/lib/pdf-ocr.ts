@@ -14,7 +14,7 @@
 // skips local rendering entirely — simpler, and it actually works.
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import { getAnthropicClient, MODEL } from "./anthropic";
+import { getAnthropicClient, requestText } from "./anthropic";
 
 // Anthropic's PDF support caps a single document at 32MB — checked before
 // sending rather than letting an oversized file round-trip to a doomed
@@ -32,19 +32,6 @@ const OCR_SYSTEM = [
 ].join(" ");
 
 /**
- * The installed @anthropic-ai/sdk version predates typed support for the
- * "document" content block (PDF input), even though the API itself
- * accepts it — confirmed live. This mirrors ImageBlockParam's shape
- * closely enough to satisfy the SDK's request serialization; the `as`
- * below is a narrow, deliberate escape hatch around that typing gap, not
- * a general loosening.
- */
-interface PdfDocumentBlockParam {
-  type: "document";
-  source: { type: "base64"; media_type: "application/pdf"; data: string };
-}
-
-/**
  * Returns null if OCR isn't available (no API key), the file exceeds
  * Claude's document size limit, or the response came back with nothing
  * usable — callers should treat that like any other "couldn't read this
@@ -57,25 +44,18 @@ export async function ocrPdf(buffer: Buffer): Promise<string | null> {
   if (!anthropic) return null;
   if (buffer.length > MAX_OCR_PDF_BYTES) return null;
 
-  const documentBlock: PdfDocumentBlockParam = {
+  const documentBlock: Anthropic.Beta.BetaRequestDocumentBlock = {
     type: "document",
     source: { type: "base64", media_type: "application/pdf", data: buffer.toString("base64") },
   };
 
   try {
-    const res = await anthropic.messages.create({
-      model: MODEL,
-      max_tokens: 8192,
+    const text = await requestText(anthropic, {
+      job: "writing",
       system: OCR_SYSTEM,
-      messages: [
-        {
-          role: "user",
-          content: [documentBlock, { type: "text", text: "Transcribe this document." }] as Anthropic.MessageParam["content"],
-        },
-      ],
+      content: [documentBlock, { type: "text", text: "Transcribe this document." }],
+      maxTokens: 8192,
     });
-    const block = res.content.find((b) => b.type === "text");
-    const text = block && block.type === "text" ? block.text.trim() : "";
     return text || null;
   } catch (err) {
     // A service-level error affects the whole request, not "one page" the

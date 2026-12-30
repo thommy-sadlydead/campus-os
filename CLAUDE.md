@@ -127,7 +127,7 @@ it reads, say) — make it additive, or tolerate a short window.
 
 ## Tech stack
 
-Next.js 15.5.27 (App Router, Server Actions), React 19, Prisma 5.22 (through
+Next.js 15.5.31 (App Router, Server Actions), React 19, Prisma 5.22 (through
 `@prisma/adapter-pg` and `pg`) +
 PostgreSQL, Zod, Tailwind (no typography plugin — manual `[&_x]:`
 child-selector utilities in `src/lib/markdown.ts`'s `MARKDOWN_CLASSNAME`),
@@ -482,8 +482,11 @@ no third-party auth.
   failure. The last earlier turn carries a cache breakpoint, since every
   lookup round resends it. `text.ts` holds the pure
   helpers; `tests/study-agent.test.ts` drives the loop with a scripted
-  client. Other AI features (What now, breakdowns, flashcards, risk) still
-  use one-shot `askClaude` on `ANTHROPIC_MODEL`.
+  client. Other AI features make one request on the model picked for the job
+  in `src/lib/ai-models.ts` (Dec 30, 2026): "short" jobs (What now, risk,
+  breakdowns, email sorting, matching materials) on Haiku 5.5 with thinking
+  off, "writing" jobs (lecture notes, flashcards, syllabus help, OCR) on
+  Sonnet 5.6 at low effort. `ANTHROPIC_MODEL`, when set, replaces both.
   - **Study guides are saved to Notes** (`src/lib/study-guides.ts`, pure and
     tested; `study-guides-server.ts`): the "Make a study guide" button, or a
     question that says "study guide", saves the answer on its own; any other

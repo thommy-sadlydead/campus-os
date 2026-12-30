@@ -62,6 +62,7 @@ export function LoginForm({
 
   const registering = signupOpen && mode === "register";
   const state = registering ? registerState : loginState;
+  const submitLabel = registering ? (trialDays ? "Start free trial" : "Create account") : "Log in";
 
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center bg-bg px-4 py-10">
@@ -132,7 +133,22 @@ export function LoginForm({
 
             {state?.error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{state.error}</p>}
 
-            <SubmitButton label={registering ? (trialDays ? "Start free trial" : "Create account") : "Log in"} />
+            {/* Right above the button and naming it, so pressing it clearly means agreeing (src/app/terms). */}
+            {registering && (
+              <p className="text-sm leading-relaxed text-ink-soft">
+                By pressing &ldquo;{submitLabel}&rdquo;, you confirm you&apos;re at least 13 and agree to the{" "}
+                <Link href="/terms" target="_blank" className="font-medium text-ink underline underline-offset-2">
+                  Terms of Use
+                </Link>
+                . The{" "}
+                <Link href="/privacy" target="_blank" className="font-medium text-ink underline underline-offset-2">
+                  privacy policy
+                </Link>{" "}
+                explains how your data is used.
+              </p>
+            )}
+
+            <SubmitButton label={submitLabel} />
           </form>
 
           {signupOpen ? (
@@ -165,6 +181,9 @@ export function LoginForm({
           </Link>
           <Link href="/privacy" className="hover:text-ink hover:underline">
             Privacy policy
+          </Link>
+          <Link href="/terms" className="hover:text-ink hover:underline">
+            Terms of use
           </Link>
         </p>
       </div>

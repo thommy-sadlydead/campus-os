@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { saveFeaturesAction } from "@/app/account/actions";
 import { CORE_FEATURES, FEATURES, FEATURE_GROUPS, featureInfo, toggleFeature, type FeatureId } from "@/lib/features";
 import { CheckIcon } from "@/components/icons";
@@ -39,7 +39,17 @@ export function FeaturePicker({
   function save() {
     setError(null);
     startTransition(async () => {
-      const result = await saveFeaturesAction(picked);
+      let result: Awaited<ReturnType<typeof saveFeaturesAction>>;
+      try {
+        result = await saveFeaturesAction(picked);
+      } catch (e) {
+        // A redirect (logged out meanwhile) arrives as a throw too. Anything
+        // else is a dropped connection or a server hiccup: say so here, since
+        // letting it through swaps the page for error.tsx and loses the picks.
+        unstable_rethrow(e);
+        setError("Couldn't save your picks. Check your connection and try again.");
+        return;
+      }
       if (result?.error) {
         setError(result.error);
         return;

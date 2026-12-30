@@ -61,7 +61,7 @@ Rules:
   // same as having no API key.
   const ai =
     hasAiConsent(user) && (await allowAiRequest(user.id))
-      ? await askClaudeForJson<AiBreakdownJson>({ system, prompt, maxTokens: 500 })
+      ? await askClaudeForJson<AiBreakdownJson>({ job: "short", system, prompt, maxTokens: 500 })
       : null;
 
   let steps = (ai?.steps ?? [])

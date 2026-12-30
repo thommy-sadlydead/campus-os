@@ -92,6 +92,7 @@ export async function whatShouldIDoRightNowAction(): Promise<WhatNowResult> {
   // the daily AI limit; past it, the deterministic reason shows instead).
   const aiMessage = hasAiConsent(user) && (await allowAiRequest(user.id))
     ? await askClaude({
+        job: "short",
         system:
           "You are a calm, direct academic productivity assistant. Given one recommended task and light context, write 1-2 sentences telling the student what to do right now and why. No fluff, no emoji, no bullet points — plain sentences. Never invent facts (deadlines, minutes, class names) beyond what's given.",
         prompt: `Recommended task: "${top.item.title}" for ${top.item.className}.\nUrgency: ${top.bucket}.\nDeterministic reason: ${top.reason}.\nEstimated time: ${top.item.estimatedMinutes ?? "unknown"} minutes.\n${availableMinutes != null ? `Student has ${availableMinutes} minutes of free time logged today.` : "No free-time data logged today."}`,
@@ -268,6 +269,7 @@ export async function explainRiskAction(): Promise<ExplainRiskResult> {
   }
 
   const aiNarrative = await askClaude({
+    job: "short",
     system:
       "You are a calm, direct academic productivity assistant. Rewrite the given workload status into 2-3 short, natural sentences a student would actually want to read — plain language, no bullet points, no headers, no emoji. Never invent facts (deadlines, counts, minutes, assignment or class names) beyond what's given here; only rephrase them into flowing prose.",
     prompt: `Status: ${risk.level}\nHeadline: ${risk.headline}\nReasons: ${risk.reasons.join(" | ") || "none"}\nRecommendations: ${risk.recommendations.join(" | ") || "none"}`,
