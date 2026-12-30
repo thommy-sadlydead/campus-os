@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/AppShell";
+import { HideClassCard } from "@/components/classes/HideClass";
 import { ClassTabs } from "@/components/classes/ClassTabs";
 import { classTabFromParam } from "@/components/classes/class-tabs";
 import { lmsLink } from "@/lib/lms/providers";
@@ -145,6 +146,12 @@ export default async function ClassPage({
         </div>
       </div>
 
+      {cls.archived && (
+        <div className="mb-6">
+          <HideClassCard classId={cls.id} hidden />
+        </div>
+      )}
+
       <ClassTabs
         initialTab={classTabFromParam(tab)}
         initialFocusNoteId={typeof note === "string" ? note : null}
@@ -157,6 +164,7 @@ export default async function ClassPage({
           currentGrade: cls.currentGrade,
           color: cls.color,
           lmsProvider: cls.lmsProvider,
+          hidden: cls.archived,
           nextAssignment: nextAssignment ? { title: nextAssignment.name, dueAt: nextAssignment.dueAt?.toISOString() ?? null } : null,
           nextExam: nextExam ? { title: nextExam.name, examAt: nextExam.examAt?.toISOString() ?? null } : null,
           grade: {

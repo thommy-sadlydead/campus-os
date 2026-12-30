@@ -139,6 +139,8 @@ export async function planMaterials(user: User, payload: MaterialsPayload, now: 
   const { provider } = payload;
   const cls = await classFor(user.id, provider, payload.courseId);
   if (!cls) return { error: "That course hasn't been imported yet." as const };
+  // The student hid this class: nothing to send, and what's saved stays as it is.
+  if (cls.archived) return { toFetch: [], unchanged: 0 };
 
   const existingRows = await prisma.classMaterial.findMany({
     where: { classId: cls.id, provider },

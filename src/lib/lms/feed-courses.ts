@@ -57,6 +57,16 @@ export interface FeedCourseSettings {
   courses: Record<string, { name?: string; skip?: boolean }>;
 }
 
+/**
+ * The same choices with one course left out, or included again, for hiding
+ * a class outside the preview (setClassHiddenAction). A rename is kept.
+ */
+export function withCourseSkipped(settings: FeedCourseSettings, key: string, skip: boolean): FeedCourseSettings {
+  const { [key]: current, ...others } = settings.courses ?? {};
+  const choice = { ...(current?.name ? { name: current.name } : {}), ...(skip ? { skip: true } : {}) };
+  return { ...settings, courses: Object.keys(choice).length > 0 ? { ...others, [key]: choice } : others };
+}
+
 export interface FeedInput {
   /** Stable per feed link (see feedKey). */
   key: string;

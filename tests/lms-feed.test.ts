@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { analyzeFeeds, courseIdFromUrl, feedKey, splitTitle } from "../src/lib/lms/feed-courses";
+import { analyzeFeeds, courseIdFromUrl, feedKey, splitTitle, withCourseSkipped } from "../src/lib/lms/feed-courses";
 import { feedCourseInputs, previewCourses } from "../src/lib/lms/feed-sync";
 import { parseIcs } from "../src/lib/lms/ics";
 import { isPublicAddress, normalizeFeedUrl } from "../src/lib/lms/safe-fetch";
@@ -251,5 +251,23 @@ describe("namesWithoutSubmissionStatus", () => {
 
   it("leaves out Brightspace and Blackboard connected through the extension, which do say", () => {
     expect(namesWithoutSubmissionStatus([{ provider: "brightspace", method: "extension" }, { provider: "blackboard", method: null }])).toBe("Blackboard");
+  });
+});
+
+describe("hiding a class that comes from a calendar link", () => {
+  const settings = { courses: { bio: { name: "Biology" }, art: { skip: true } } };
+
+  it("leaves the course out, keeping its rename and the other choices", () => {
+    expect(withCourseSkipped(settings, "bio", true)).toEqual({ courses: { bio: { name: "Biology", skip: true }, art: { skip: true } } });
+    expect(withCourseSkipped(settings, "new", true).courses.new).toEqual({ skip: true });
+  });
+
+  it("includes it again when the class is brought back", () => {
+    expect(withCourseSkipped(withCourseSkipped(settings, "bio", true), "bio", false)).toEqual(settings);
+    expect(withCourseSkipped(settings, "art", false)).toEqual({ courses: { bio: { name: "Biology" } } });
+  });
+
+  it("copes with a connection that has no saved choices", () => {
+    expect(withCourseSkipped({} as typeof settings, "bio", true)).toEqual({ courses: { bio: { skip: true } } });
   });
 });
