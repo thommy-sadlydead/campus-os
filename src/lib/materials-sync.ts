@@ -20,6 +20,7 @@ import {
   type ExistingMaterialRecord,
   type MaterialType,
 } from "./canvas-materials";
+import { LMS_PROVIDER_INFO } from "./lms/providers";
 import { extractDocumentText } from "./office-text";
 import { ocrPdf } from "./pdf-ocr";
 import { MAX_MATERIAL_TITLE_LENGTH, MAX_MATERIAL_CONTENT_LENGTH } from "./lecture-notes";
@@ -37,8 +38,14 @@ export interface MaterialSyncOptions {
 
 export interface MaterialsSource {
   provider: MaterialsProvider;
-  /** Every document the course has, deduped. Throws only when nothing at all could be discovered. */
-  discover(courseId: string): Promise<DiscoveredResource[]>;
+  /**
+   * Every document the course has, deduped. Throws only when nothing at all
+   * could be discovered. Calls `onUnlisted` for each part of the course it
+   * couldn't list (a failed request, not a tab the school keeps from
+   * students): the result is then incomplete, and a file that isn't in it
+   * may still be there.
+   */
+  discover(courseId: string, onUnlisted: () => void): Promise<DiscoveredResource[]>;
   /**
    * Fetches, reads and stores one resource with upsertMaterial. Always
    * writes a row, even for a skip or a failure (see upsertMaterial).
@@ -207,8 +214,11 @@ export async function processCourseChunk(
   });
 
   let discovered: DiscoveredResource[];
+  let complete = true;
   try {
-    discovered = await source.discover(cls.lmsCourseId);
+    discovered = await source.discover(cls.lmsCourseId, () => {
+      complete = false;
+    });
   } catch (err) {
     console.error(`Materials discovery (${provider}) failed for class ${cls.id}:`, err);
     await prisma.materialSyncState.update({
@@ -234,7 +244,10 @@ export async function processCourseChunk(
 
   const plan = planSync(existingRecords, relevant);
 
-  if (plan.toMarkMissing.length > 0) {
+  // Only a complete listing can show that a file is gone. After a partial one
+  // (an outage, rate limiting), files the student still has would drop out of
+  // the study assistant and be downloaded all over again next time.
+  if (complete && plan.toMarkMissing.length > 0) {
     await prisma.classMaterial.updateMany({
       where: { classId: cls.id, provider, lmsResourceId: { in: plan.toMarkMissing } },
       data: { syncStatus: "MISSING" },
@@ -283,8 +296,13 @@ export async function processCourseChunk(
   await prisma.materialSyncState.update({
     where: { id: state.id },
     data: {
-      status: finished ? (resourcesFailed > 0 ? "PARTIAL" : "READY") : "DOWNLOADING",
-      resourcesFound: relevant.length,
+      status: finished ? (resourcesFailed > 0 || !complete ? "PARTIAL" : "READY") : "DOWNLOADING",
+      errorMessage:
+        finished && !complete
+          ? `${LMS_PROVIDER_INFO[provider].name} didn't answer for part of this course, so something new may be missing. Fetch materials again later.`
+          : null,
+      // A partial listing can be shorter than what's already imported.
+      resourcesFound: Math.max(relevant.length, resourcesDone + resourcesFailed),
       resourcesDone,
       resourcesFailed,
       finishedAt: finished ? new Date() : null,

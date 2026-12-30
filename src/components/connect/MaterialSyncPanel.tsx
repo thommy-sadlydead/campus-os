@@ -165,7 +165,9 @@ export function MaterialSyncPanel({
                   </p>
                 )}
 
-                {c.status === "FAILED" && c.errorMessage && <p className="mt-0.5 text-xs text-danger">{c.errorMessage}</p>}
+                {(c.status === "FAILED" || c.status === "PARTIAL") && c.errorMessage && (
+                  <p className={`mt-0.5 text-xs ${c.status === "FAILED" ? "text-danger" : "text-ink-soft"}`}>{c.errorMessage}</p>
+                )}
               </div>
               <span className={`badge flex-none ${STATUS_TONE[c.status] ?? "bg-surface-2 text-ink-soft"}`}>
                 {STATUS_LABEL[c.status] ?? c.status}

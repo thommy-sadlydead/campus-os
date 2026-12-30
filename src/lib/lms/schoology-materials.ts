@@ -26,6 +26,7 @@ import {
   fetchSchoologyPages,
   flag,
   num,
+  SchoologyApiError,
   type SchoologyAttachments,
   type SchoologyClient,
 } from "@/lib/lms/schoology";
@@ -73,11 +74,16 @@ export function schoologyMaterialsSource(client: SchoologyClient): MaterialsSour
     }
   }
 
-  async function discover(sectionId: string): Promise<DiscoveredResource[]> {
+  async function discover(sectionId: string, onUnlisted: () => void): Promise<DiscoveredResource[]> {
     const found: DiscoveredResource[] = [];
     const materialsUrl = `${client.domain}/course/${sectionId}/materials`;
     let anySource = false;
     let lastError: unknown = null;
+    function listFailed(err: unknown) {
+      lastError = err;
+      // A 403 or 404 is an answer (students can't see that list), not a failure to list it.
+      if (!(err instanceof SchoologyApiError && (err.status === 403 || err.status === 404))) onUnlisted();
+    }
 
     try {
       for (const doc of await fetchSchoologyDocuments(client, sectionId)) {
@@ -86,7 +92,7 @@ export function schoologyMaterialsSource(client: SchoologyClient): MaterialsSour
       }
       anySource = true;
     } catch (err) {
-      lastError = err;
+      listFailed(err);
       console.error(`Schoology documents couldn't be loaded for section ${sectionId}:`, err);
     }
 
@@ -106,7 +112,7 @@ export function schoologyMaterialsSource(client: SchoologyClient): MaterialsSour
       }
       anySource = true;
     } catch (err) {
-      lastError = err;
+      listFailed(err);
       console.error(`Schoology pages couldn't be loaded for section ${sectionId}:`, err);
     }
 
@@ -116,7 +122,7 @@ export function schoologyMaterialsSource(client: SchoologyClient): MaterialsSour
       }
       anySource = true;
     } catch (err) {
-      lastError = err;
+      listFailed(err);
       console.error(`Schoology assignment attachments couldn't be loaded for section ${sectionId}:`, err);
     }
 

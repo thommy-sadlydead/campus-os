@@ -15,6 +15,8 @@
 import type { PrismaClient } from "@prisma/client";
 import {
   CanvasApiError,
+  canvasRejectedToken,
+  describeCanvasSyncError,
   fetchCourseFiles,
   fetchCourseModules,
   fetchModuleItems,
@@ -88,6 +90,17 @@ function fileStub(fileId: string, baseUrl: string, courseId: number): Discovered
 }
 
 /**
+ * Whether Canvas answered that students can't see this list: a tab the
+ * instructor hid (403) or switched off (404). That's a real answer, unlike
+ * an outage or an expired token. Canvas also says 403 when it's rate
+ * limiting (its request_throttle.rb), which only the body gives away.
+ */
+function keptFromStudents(err: unknown): boolean {
+  if (!(err instanceof CanvasApiError)) return false;
+  return err.status === 404 || (err.status === 403 && !/rate limit exceeded/i.test(err.message));
+}
+
+/**
  * Pulls together every place a course's real documents can live. Each
  * source is fetched independently and defensively — a course with its
  * Files tab hidden (confirmed on real data: Canvas returns 403 for that
@@ -96,15 +109,30 @@ function fileStub(fileId: string, baseUrl: string, courseId: number): Discovered
  * fail the whole course's discovery. A file referenced from more than one
  * source (e.g. Files AND a Module item) collapses to one entry via
  * dedupeDiscovered, keyed by the same Canvas file id either way.
+ *
+ * Reports each list that failed through `onUnlisted`, and throws when none
+ * could be read, as with an expired token (see MaterialsSource.discover).
  */
-export async function discoverCourseResources(cfg: CanvasConfig, courseId: number): Promise<DiscoveredResource[]> {
+export async function discoverCourseResources(
+  cfg: CanvasConfig,
+  courseId: number,
+  onUnlisted: () => void = () => {}
+): Promise<DiscoveredResource[]> {
   const canvasHost = canvasHostname(cfg.baseUrl);
   const discovered: DiscoveredResource[] = [];
+  let anyListed = false;
+  let lastError: unknown = null;
+  function listFailed(err: unknown) {
+    lastError = err;
+    if (!keptFromStudents(err)) onUnlisted();
+  }
 
   try {
     const files = await fetchCourseFiles(cfg, courseId);
+    anyListed = true;
     for (const f of files) discovered.push(fileToResource(f, cfg.baseUrl, courseId));
   } catch (err) {
+    listFailed(err);
     // A 403 here just means the instructor hid the course's Files tab —
     // expected and common, not an error. The same files are still
     // reachable through Modules/Pages below, so this isn't logged.
@@ -115,6 +143,7 @@ export async function discoverCourseResources(cfg: CanvasConfig, courseId: numbe
 
   try {
     const modules = await fetchCourseModules(cfg, courseId);
+    anyListed = true;
     for (const mod of modules) {
       try {
         const items = await fetchModuleItems(cfg, courseId, mod.id);
@@ -142,15 +171,18 @@ export async function discoverCourseResources(cfg: CanvasConfig, courseId: numbe
           }
         }
       } catch (err) {
+        listFailed(err);
         console.error(`Canvas module ${mod.id} items failed for course ${courseId}:`, err);
       }
     }
   } catch (err) {
+    listFailed(err);
     console.error(`Canvas Modules discovery failed for course ${courseId}:`, err);
   }
 
   try {
     const pages = await fetchCoursePages(cfg, courseId);
+    anyListed = true;
     for (const p of pages) {
       discovered.push({
         resourceId: deriveCanvasResourceId({ resourceType: "page", pageSlug: p.url }),
@@ -169,10 +201,12 @@ export async function discoverCourseResources(cfg: CanvasConfig, courseId: numbe
           }
         }
       } catch (err) {
+        listFailed(err);
         console.error(`Canvas page body fetch failed for course ${courseId}, page ${p.url}:`, err);
       }
     }
   } catch (err) {
+    listFailed(err);
     console.error(`Canvas Pages discovery failed for course ${courseId}:`, err);
   }
 
@@ -181,6 +215,7 @@ export async function discoverCourseResources(cfg: CanvasConfig, courseId: numbe
   // "study material" the way a linked reading or slide deck is).
   try {
     const assignments = await fetchCourseAssignments(cfg, courseId);
+    anyListed = true;
     for (const a of assignments) {
       if (!a.description) continue;
       for (const fileId of extractCanvasFileIdsFromHtml(a.description, canvasHost)) {
@@ -188,11 +223,13 @@ export async function discoverCourseResources(cfg: CanvasConfig, courseId: numbe
       }
     }
   } catch (err) {
+    listFailed(err);
     console.error(`Canvas Assignments scan failed for course ${courseId}:`, err);
   }
 
   try {
     const syllabusHtml = await fetchCourseSyllabus(cfg, courseId);
+    anyListed = true;
     if (syllabusHtml) {
       const text = htmlToReadableText(syllabusHtml);
       if (text.trim().length >= 20) {
@@ -210,9 +247,17 @@ export async function discoverCourseResources(cfg: CanvasConfig, courseId: numbe
       }
     }
   } catch (err) {
+    listFailed(err);
     console.error(`Canvas Syllabus discovery failed for course ${courseId}:`, err);
   }
 
+  if (!anyListed) {
+    throw new Error(
+      canvasRejectedToken(lastError)
+        ? describeCanvasSyncError(lastError)
+        : "Canvas didn't let us see this course's materials. Fetch materials again later."
+    );
+  }
   return dedupeDiscovered(discovered);
 }
 
@@ -461,7 +506,7 @@ async function processOneResource(
 export function canvasMaterialsSource(cfg: CanvasConfig): MaterialsSource {
   return {
     provider: "canvas",
-    discover: (courseId) => discoverCourseResources(cfg, Number(courseId)),
+    discover: (courseId, onUnlisted) => discoverCourseResources(cfg, Number(courseId), onUnlisted),
     processOne: (prisma, courseId, classId, resource, options) =>
       processOneResource(prisma, cfg, Number(courseId), classId, resource, options),
   };
