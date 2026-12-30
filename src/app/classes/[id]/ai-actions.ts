@@ -230,7 +230,7 @@ export async function findHelpInSyllabusAction(classId: string): Promise<Syllabu
   }
   if (!(await allowAiRequest(user.id))) return { error: AI_LIMIT_MESSAGE };
 
-  const json = await askClaudeForJson<unknown>({ system: SYLLABUS_HELP_SYSTEM, prompt: `Syllabus for ${cls.name}:\n\n${text}`, maxTokens: 300 });
+  const json = await askClaudeForJson<unknown>({ job: "writing", system: SYLLABUS_HELP_SYSTEM, prompt: `Syllabus for ${cls.name}:\n\n${text}`, maxTokens: 300 });
   if (json === null) return { error: "Couldn't read the syllabus just now. Try again in a moment." };
   const found = parseSyllabusHelp(json);
   await prisma.class.update({

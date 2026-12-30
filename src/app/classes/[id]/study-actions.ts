@@ -90,7 +90,7 @@ export async function generateFlashcardsAction(
 
   const focus = parsed.data.focus || null;
   const { system, prompt } = buildFlashcardPrompt({ className: cls.name, sources: material.sources, count: parsed.data.count, focus });
-  const json = await askClaudeForJson<unknown>({ system, prompt, maxTokens: 6000 });
+  const json = await askClaudeForJson<unknown>({ job: "writing", system, prompt, maxTokens: 6000 });
   const cards = parseFlashcards(json, parsed.data.count);
   if (cards.length < 3) {
     return {
