@@ -77,6 +77,17 @@ export function capabilitiesFor(provider: LmsProvider, method: string | null | u
   return method === "extension" ? EXTENSION_CAPABILITIES : LMS_PROVIDER_INFO[provider].capabilities;
 }
 
+/**
+ * How a student connects each LMS, in one line, for the places they pick
+ * one. The Chrome extension is only offered once it can be installed
+ * (CHROME_EXTENSION_URL).
+ */
+export function howToConnect(provider: LmsProvider, extensionReady: boolean): string {
+  if (provider === "canvas") return "With an access token you make in Canvas's settings.";
+  if (provider === "schoology") return "With the API key on your school's Schoology /api page.";
+  return extensionReady ? "With the Campus OS extension for Chrome, or your calendar link." : "With your calendar link.";
+}
+
 /** "Canvas", or null for a class that wasn't synced from an LMS. */
 export function lmsName(provider: string | null | undefined): string | null {
   return isLmsProvider(provider) ? LMS_PROVIDER_INFO[provider].name : null;
