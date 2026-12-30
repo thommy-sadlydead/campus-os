@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import { MARKDOWN_CLASSNAME } from "@/lib/markdown";
 import { copyToClipboard } from "@/lib/clipboard";
 import { HISTORY_MAX_TURNS, type ConversationTurn } from "@/lib/study-agent/text";
+import { questionsLeftNote } from "@/lib/question-limit";
 import type { SavedNote } from "@/lib/study-guides";
 import { AnswerSources } from "@/components/AnswerSources";
 import { CheckIcon, CopyIcon, PlusIcon, SparkIcon } from "@/components/icons";
@@ -27,6 +28,8 @@ export interface AssistantReply {
   savedNote?: SavedNote;
   /** The class "Save to Notes" saves to; unset when there's no one class (Today, drawing on several). */
   noteClassId?: string;
+  /** Questions left after this one; shown when there are only a few. */
+  questionsLeft?: number;
 }
 
 export interface AssistantRequest {
@@ -181,6 +184,7 @@ function Answer({
   onSave?: () => Promise<string | undefined>;
   openNote?: (saved: SavedNote) => ReactNode;
 }) {
+  const leftNote = questionsLeftNote(reply.questionsLeft);
   const ref = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -219,6 +223,7 @@ function Answer({
           {openNote?.(reply.savedNote)}
         </p>
       )}
+      {leftNote && <p className="mt-3 text-xs text-ink-soft">{leftNote}</p>}
       {saveError && <p className="mt-3 text-xs text-danger">{saveError}</p>}
       {(copyable || extra || onSave) && (
         <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-border-soft pt-3">

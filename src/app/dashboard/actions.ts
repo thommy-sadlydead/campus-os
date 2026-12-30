@@ -9,6 +9,7 @@ import { whatShouldIDoRightNow, rankWorkItems, computeWorkloadSummary } from "@/
 import { assessRisk } from "@/lib/risk-engine";
 import { askClaude, getAnthropicClient } from "@/lib/anthropic";
 import { AI_LIMIT_MESSAGE, allowAiRequest } from "@/lib/rate-limit";
+import { takeQuestion } from "@/lib/question-limit-server";
 import { AI_CONSENT_MESSAGE, hasAiConsent } from "@/lib/ai-consent";
 import { startOfTzDay } from "@/lib/time";
 import { buildCrossAppPrompt } from "@/lib/cross-app-context";
@@ -163,6 +164,8 @@ export interface AskResult {
   savedNote?: SavedNote;
   /** The one class the answer drew on, which "Save to Notes" saves to; unset when it drew on several or none. */
   noteClassId?: string;
+  /** Questions left after this one (src/lib/question-limit.ts). */
+  questionsLeft?: number;
 }
 
 /**
@@ -184,8 +187,9 @@ export async function askCrossAppAction(question: string, history?: unknown): Pr
   if (!hasAiConsent(user)) {
     return { answer: `${AI_CONSENT_MESSAGE} Here's what's on your plate: ${deterministicSummary}`, usedAi: false, remember: false };
   }
-  if (!(await allowAiRequest(user.id))) {
-    return { answer: `${AI_LIMIT_MESSAGE} Here's what's on your plate: ${deterministicSummary}`, usedAi: false, remember: false };
+  const taken = await takeQuestion(user);
+  if (!taken.ok) {
+    return { answer: `${taken.message} Here's what's on your plate: ${deterministicSummary}`, usedAi: false, remember: false };
   }
   const features = await featuresFor(user);
   const result = await runStudyAgent(trimmed, {
@@ -206,11 +210,13 @@ export async function askCrossAppAction(question: string, history?: unknown): Pr
       usedAi: true,
       sources: result.sources,
       asked: trimmed,
+      questionsLeft: taken.left,
       remember: true,
       ...(noteClassId ? { noteClassId } : {}),
       ...(savedNote ? { savedNote } : {}),
     };
   }
+  await taken.giveBack();
   return {
     answer: getAnthropicClient()
       ? `The assistant didn't answer just now. Try again in a moment. Here's what's on your plate meanwhile: ${deterministicSummary}`

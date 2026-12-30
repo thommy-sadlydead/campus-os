@@ -32,8 +32,9 @@ export const RATE_LIMITS = {
   // flooded) and per client IP. Each one can send an email.
   passwordResetEmail: { limit: 3, windowMs: 60 * MINUTE },
   passwordResetIp: { limit: 60, windowMs: 60 * MINUTE },
-  // Interactive AI features: dashboard, class assistant, assignment
-  // breakdowns. Generous for one student's real use.
+  // Interactive AI features together: dashboard, class assistant, assignment
+  // breakdowns. Questions to the AI helper also have their own, lower limit
+  // (src/lib/question-limit.ts).
   ai: { limit: 200, windowMs: DAY },
   // Refreshing Canvas grades after Today loads (src/lib/grades-server.ts):
   // once every six hours at most, per account.
@@ -63,8 +64,11 @@ export const RATE_LIMITS = {
 export const AI_LIMIT_MESSAGE = `You've used the AI features ${RATE_LIMITS.ai.limit} times in the last 24 hours, which is the daily limit. They'll work again tomorrow.`;
 export const LECTURE_LIMIT_MESSAGE = `You've added ${RATE_LIMITS.lecture.limit} lectures in the last 24 hours, which is the daily limit. Try again tomorrow.`;
 
-// Longest window above; rows older than this can never count again.
+// Longest window above; rows older than this can never count again. Questions
+// to the AI helper are the exception: they count for 30 days.
 const PRUNE_AFTER_MS = DAY;
+const PRUNE_QUESTIONS_AFTER_MS = 30 * DAY;
+export const QUESTION_KEY_PREFIX = "question:";
 
 /** True when one more event for `key` would go over the rule. Records nothing. */
 export async function isRateLimited(key: string, rule: RateLimitRule): Promise<boolean> {
@@ -74,15 +78,24 @@ export async function isRateLimited(key: string, rule: RateLimitRule): Promise<b
   return recent >= rule.limit;
 }
 
-export async function recordRateLimitEvent(key: string): Promise<void> {
-  await prisma.rateLimitEvent.create({ data: { key } });
+/** Returns the new row's id. */
+export async function recordRateLimitEvent(key: string): Promise<string> {
+  const { id } = await prisma.rateLimitEvent.create({ data: { key } });
   // Opportunistic cleanup instead of a cron job (this app has none): about
   // one call in fifty prunes every row that's too old to matter.
   if (Math.random() < 0.02) {
     await prisma.rateLimitEvent
-      .deleteMany({ where: { createdAt: { lt: new Date(Date.now() - PRUNE_AFTER_MS) } } })
+      .deleteMany({
+        where: {
+          OR: [
+            { createdAt: { lt: new Date(Date.now() - PRUNE_AFTER_MS) }, NOT: { key: { startsWith: QUESTION_KEY_PREFIX } } },
+            { createdAt: { lt: new Date(Date.now() - PRUNE_QUESTIONS_AFTER_MS) } },
+          ],
+        },
+      })
       .catch((err) => console.error("Rate limit pruning failed:", err));
   }
+  return id;
 }
 
 /** Checks and records in one step. Returns false, recording nothing, when over the limit. */

@@ -7,6 +7,7 @@ import { runStudyAgent } from "@/lib/study-agent/agent";
 import { cleanHistory } from "@/lib/study-agent/text";
 import { askClaudeForJson, getAnthropicClient } from "@/lib/anthropic";
 import { AI_LIMIT_MESSAGE, allowAiRequest } from "@/lib/rate-limit";
+import { takeQuestion } from "@/lib/question-limit-server";
 import { AI_CONSENT_MESSAGE, hasAiConsent } from "@/lib/ai-consent";
 import { formatDueLabel } from "@/lib/time";
 import { featuresFor } from "@/lib/features-server";
@@ -22,6 +23,8 @@ export interface ClassAssistantResult {
   sources?: string[];
   /** The question as the assistant got it (a quick action's full wording), for the conversation's next request. */
   asked?: string;
+  /** Questions left after this one (src/lib/question-limit.ts). */
+  questionsLeft?: number;
   /**
    * Whether the conversation keeps this answer for follow-ups: true for
    * real answers, false for "AI is off", the daily limit and failures.
@@ -105,8 +108,9 @@ export async function askClassAssistantAction(
   if (!hasAiConsent(user)) {
     return { answer: AI_CONSENT_MESSAGE, usedAi: false, remember: false };
   }
-  if (!(await allowAiRequest(user.id))) {
-    return { answer: AI_LIMIT_MESSAGE, usedAi: false, remember: false };
+  const taken = await takeQuestion(user);
+  if (!taken.ok) {
+    return { answer: taken.message, usedAi: false, remember: false };
   }
 
   const features = await featuresFor(user);
@@ -128,11 +132,14 @@ export async function askClassAssistantAction(
       usedAi: true,
       sources: result.sources,
       asked: question,
+      questionsLeft: taken.left,
       remember: true,
       noteClassId: classId,
       ...(savedNote ? { savedNote } : {}),
     };
   }
+
+  await taken.giveBack();
 
   // With a key configured, a null answer means the call failed (timeout,
   // overload): say so and suggest a retry. Never fabricate a summary or

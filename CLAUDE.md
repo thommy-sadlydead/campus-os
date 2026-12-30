@@ -207,6 +207,10 @@ no third-party auth.
   the user typed (see `AuthActionState.email` in `src/app/login/actions.ts`
   and `ConnectCanvasState.baseUrl`) and the form should use it as
   `defaultValue`. Forms driven by `onSubmit` + `useState` aren't affected.
+- **Questions to the AI helper have their own limit** (`src/lib/question-limit.ts`,
+  `question-limit-server.ts`): 10 in 24 hours and 50 in 30 days, or 40 and 300
+  with a subscription or free access. A question that gets no answer is given
+  back. Their rows are kept 30 days, not one.
 - **Anything that costs money per call goes through `src/lib/rate-limit.ts`**
   (AI requests, new lectures, audio upload tokens), and failed password
   checks count toward the login limit. The limits are Postgres rows, not
