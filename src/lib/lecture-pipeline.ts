@@ -1,9 +1,8 @@
 import "server-only";
 import crypto from "node:crypto";
-import Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/prisma";
 import { deleteAssemblyAITranscripts, getAssemblyAIClient } from "@/lib/assemblyai";
-import { getAnthropicClient, askClaudeForJson, MODEL } from "@/lib/anthropic";
+import { getAnthropicClient, askClaudeForJson, requestText } from "@/lib/anthropic";
 import { MATERIALS_WITH_TEXT } from "@/lib/class-context";
 import { addLectureToNotes } from "@/lib/lecture-notes-sync";
 import { buildLectureNotesPrompt, MAX_MATERIALS_CHARS, type ClassMaterialInput } from "@/lib/lecture-notes";
@@ -191,6 +190,7 @@ async function selectRelevantMaterials(
   ].join("\n\n");
 
   const matchedTitles = await askClaudeForJson<string[]>({
+    job: "short",
     system: MATERIAL_MATCH_SYSTEM,
     prompt,
     maxTokens: 1024,
@@ -202,8 +202,8 @@ async function selectRelevantMaterials(
 }
 
 /**
- * Runs the note-generation step and saves the result. This calls the
- * Anthropic SDK directly rather than through askClaude() — askClaude() collapses every failure into a silent
+ * Runs the note-generation step and saves the result. This uses
+ * requestText() rather than askClaude() — askClaude() collapses every failure into a silent
  * null for features that have a deterministic fallback, but note generation
  * IS the feature here, so failures need to surface as a real FAILED status
  * with a real message instead.
@@ -243,15 +243,11 @@ export async function generateNotes(lectureId: string, transcriptText: string, c
     // (see askClassAssistantAction). The timeout is raised to match — more
     // output tokens means generation can legitimately take longer, and
     // this needs to stay under the route's maxDuration (see page.tsx).
-    const message = await anthropic.messages.create(
-      { model: MODEL, max_tokens: 8192, system, messages: [{ role: "user", content: prompt }] },
+    const text = await requestText(
+      anthropic,
+      { job: "writing", system, content: prompt, maxTokens: 8192 },
       { timeout: 240_000 }
     );
-    const text = message.content
-      .filter((block): block is Anthropic.TextBlock => block.type === "text")
-      .map((block) => block.text)
-      .join("\n")
-      .trim();
 
     if (!text) {
       await prisma.lecture.update({
