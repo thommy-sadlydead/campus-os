@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { SITE_DESCRIPTION } from "@/lib/site";
 
 // Makes Campus OS installable as a PWA (Android "Install app" prompt / iOS
 // "Add to Home Screen"). start_url is "/" so the icon always opens through
@@ -9,7 +10,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/",
     name: "Campus OS",
     short_name: "Campus OS",
-    description: "Your entire academic life, in one place.",
+    description: SITE_DESCRIPTION,
     start_url: "/",
     scope: "/",
     display: "standalone",

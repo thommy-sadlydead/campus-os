@@ -1,15 +1,20 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
+import { SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
 import "./globals.css";
 
 // Inter for everything. Its optical-size axis gives headings and big numbers
 // the Display cut automatically; timers use its tabular digits.
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", axes: ["opsz"] });
 
+// Link previews (iMessage, group chats) use each page's own title, this
+// description and the picture in opengraph-image.png, next to this file.
 export const metadata: Metadata = {
-  title: "Campus OS",
-  description: "Your entire academic life, in one place.",
+  metadataBase: siteUrl(),
+  title: SITE_NAME,
+  description: SITE_DESCRIPTION,
+  openGraph: { type: "website", siteName: SITE_NAME },
   applicationName: "Campus OS",
   // Standalone launch (no Safari chrome) when opened from the iOS home
   // screen icon - manifest.ts alone only covers the Android/desktop install
