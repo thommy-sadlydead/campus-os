@@ -301,7 +301,8 @@ export async function processCourseChunk(
         finished && !complete
           ? `${LMS_PROVIDER_INFO[provider].name} didn't answer for part of this course, so something new may be missing. Fetch materials again later.`
           : null,
-      resourcesFound: relevant.length,
+      // A partial listing can be shorter than what's already imported.
+      resourcesFound: Math.max(relevant.length, resourcesDone + resourcesFailed),
       resourcesDone,
       resourcesFailed,
       finishedAt: finished ? new Date() : null,

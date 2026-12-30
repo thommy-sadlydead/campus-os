@@ -74,7 +74,7 @@ describe("Canvas", () => {
     ["the module list fails", { "/modules?": () => json({}, 500) }],
     ["one module's items fail", { "/items?": () => json({}, 500) }],
     // Canvas's usual answer to too many requests is a 403, not a 429.
-    ["Canvas is rate limiting", { "/modules?": () => new Response("403 Forbidden (Rate Limit Exceeded)\n", { status: 403 }) }],
+    ["Canvas is rate limiting", { "/modules?": () => new Response("403 Forbidden (Rate Limit Exceeded)\n", { status: 403, headers: { "retry-after": "0" } }) }],
   ])("keeps the files it couldn't look for when %s", async (_why, over) => {
     const { prisma, statuses } = fakePrisma(["1", "2"]);
     canvasAnswers(over);
@@ -82,6 +82,7 @@ describe("Canvas", () => {
     expect(statuses()).toEqual({ "1": "READY", "2": "READY" });
     expect(course.status).toBe("PARTIAL");
     expect(course.errorMessage).toContain("Canvas");
+    expect(course).toMatchObject({ resourcesDone: 2, resourcesFound: 2 }); // not "2 / 1 materials"
   });
 
   it("still marks a file as gone when everything could be listed", async () => {
