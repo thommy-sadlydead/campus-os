@@ -128,6 +128,7 @@ export default async function EmailPage({
       {aiChoice === "ask" && <EmailAiAsk />}
 
       <PendingChangesQueue
+        timeZone={user.timezone}
         changes={pendingChangesRaw.map((c) => ({
           id: c.id,
           entityType: c.entityType,
@@ -145,6 +146,7 @@ export default async function EmailPage({
       <h2 className="mb-3 text-sm font-semibold text-ink">Academic feed</h2>
       {(aiChoice === "allowed" || aiChoice === "declined") && <EmailAiStatus allowed={aiChoice === "allowed"} />}
       <InboxFeed
+        timeZone={user.timezone}
         emails={emailsRaw.map((e) => ({
           id: e.id,
           subject: e.subject,

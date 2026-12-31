@@ -44,7 +44,7 @@ async function findEntityId(entityType: EntityType, classId: string, hint: strin
   return null;
 }
 
-async function processFacts(userId: string, classId: string, sourceEmailId: string, sourceLabel: string, facts: ExtractedFact[]) {
+async function processFacts(userId: string, classId: string, sourceEmailId: string, sourceLabel: string, facts: ExtractedFact[], timeZone: string) {
   for (const fact of facts) {
     try {
       if (fact.isNewRecord) {
@@ -58,6 +58,7 @@ async function processFacts(userId: string, classId: string, sourceEmailId: stri
           field: fact.field,
           newValueText: fact.newValue,
           newRecordName: fact.newRecordName,
+          timeZone,
         });
         continue;
       }
@@ -72,6 +73,7 @@ async function processFacts(userId: string, classId: string, sourceEmailId: stri
         entityId,
         field: fact.field,
         newValueText: fact.newValue,
+        timeZone,
       });
     } catch {
       // One malformed fact shouldn't stop the rest of the sync.
@@ -172,7 +174,7 @@ export async function syncEmailAction(): Promise<SyncEmailResult> {
       chunk.map(async (id): Promise<{ msg: GmailMessageSummary; result: ClassificationResult } | null> => {
         try {
           const msg = await getMessage(accessToken, id);
-          return { msg, result: await classifyEmail(msg, classes, { useAi }) };
+          return { msg, result: await classifyEmail(msg, classes, { useAi, timeZone: user.timezone }) };
         } catch {
           return null; // not saved, so the next sync tries it again
         }
@@ -211,7 +213,7 @@ export async function syncEmailAction(): Promise<SyncEmailResult> {
       if (result.relevant && result.classId && result.confidence >= 0.55 && result.facts.length > 0) {
         const sourceLabel = `an email from ${msg.fromName || msg.fromAddress}`;
         const before = await prisma.pendingChange.count({ where: { sourceEmailId: email.id } });
-        await processFacts(user.id, result.classId, email.id, sourceLabel, result.facts);
+        await processFacts(user.id, result.classId, email.id, sourceLabel, result.facts, user.timezone);
         const after = await prisma.pendingChange.count({ where: { sourceEmailId: email.id } });
         changesProposed += after - before;
       }
@@ -268,7 +270,7 @@ export async function disconnectEmailAction(): Promise<void> {
 
 export async function resolvePendingChangeAction(id: string, decision: "accept" | "reject"): Promise<void> {
   const user = await requireUser();
-  await resolvePendingChange(id, user.id, decision);
+  await resolvePendingChange(id, user.id, decision, user.timezone);
   revalidatePath("/email");
   revalidatePath("/dashboard");
   revalidatePath("/classes");

@@ -1,3 +1,4 @@
+import { formatInTimeZone } from "date-fns-tz";
 import { decodeHtmlEntities } from "@/lib/text";
 
 export interface InboxEmailRow {
@@ -21,7 +22,7 @@ const CATEGORY_BADGE: Record<string, { label: string; tone: string; dot: string 
   OTHER_ACADEMIC: { label: "Academic", tone: "bg-surface-2 text-ink-soft", dot: "bg-ink-faint" },
 };
 
-export function InboxFeed({ emails }: { emails: InboxEmailRow[] }) {
+export function InboxFeed({ emails, timeZone }: { emails: InboxEmailRow[]; timeZone: string }) {
   if (emails.length === 0) {
     return (
       <div className="empty">
@@ -48,7 +49,7 @@ export function InboxFeed({ emails }: { emails: InboxEmailRow[] }) {
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="truncate text-sm font-semibold text-ink">{e.subject}</span>
                   <span className="flex-none text-xs text-ink-faint">
-                    {new Date(e.receivedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                    {formatInTimeZone(new Date(e.receivedAt), timeZone, "MMM d")}
                   </span>
                 </div>
                 {e.snippet && <p className="mt-0.5 truncate text-[13px] text-ink-soft">{decodeHtmlEntities(e.snippet)}</p>}

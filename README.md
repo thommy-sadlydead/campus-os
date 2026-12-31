@@ -391,6 +391,8 @@ data," "everything Canvas already has doesn't need Gmail's confirmation"):
   professor emailed that it was moved to Wednesday. Which should I use?"*
   Nothing is overwritten until you pick one, from the pending-changes queue
   at the top of the Email page (also flagged on the Dashboard).
+- **Times are the student's.** "2 PM" in an email means 2 PM in their time
+  zone, and a day with no time ends at 11:59 PM (`parseEmailDate`).
 - **A whole new exam/assignment Canvas doesn't list at all** → always asks
   too, since creating a new academic record is a bigger deal than filling
   in one field, and the class-matching that got it there is a best-effort

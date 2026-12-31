@@ -1,5 +1,7 @@
 import { resolvePendingChangeAction } from "@/app/email/actions";
 import { AlertIcon } from "@/components/icons";
+import { formatInTimeZone } from "date-fns-tz";
+import { isDateField, parseEmailDate } from "@/lib/change-rules";
 
 export interface PendingChangeRow {
   id: string;
@@ -14,14 +16,11 @@ export interface PendingChangeRow {
   sourceGmailId: string | null;
 }
 
-function formatValue(field: string, value: string | null): string {
+function formatValue(field: string, value: string | null, tz: string): string {
   if (!value) return "(nothing on file)";
-  if (field === "examAt" || field === "dueAt") {
-    const d = new Date(value);
-    if (!isNaN(d.getTime())) {
-      return d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    }
-  }
+  // Read the same way as when it's saved, so the time shown is the time saved.
+  const at = isDateField(field) ? parseEmailDate(value, tz) : null;
+  if (at) return formatInTimeZone(at, tz, "EEE, MMM d, h:mm a");
   return value;
 }
 
@@ -38,7 +37,7 @@ const FIELD_LABEL: Record<string, string> = {
   currentGrade: "current grade",
 };
 
-export function PendingChangesQueue({ changes }: { changes: PendingChangeRow[] }) {
+export function PendingChangesQueue({ changes, timeZone }: { changes: PendingChangeRow[]; timeZone: string }) {
   if (changes.length === 0) return null;
 
   return (
@@ -75,14 +74,14 @@ export function PendingChangesQueue({ changes }: { changes: PendingChangeRow[] }
               {isNewRecord ? (
                 <p className="text-sm leading-relaxed text-ink-soft">
                   {c.className && <span className="font-semibold text-ink">{c.className}: </span>}
-                  {c.reason} {emailLink} proposed: <span className="font-semibold text-ink">{formatValue(c.field, c.newValueText)}</span>.
+                  {c.reason} {emailLink} proposed: <span className="font-semibold text-ink">{formatValue(c.field, c.newValueText, timeZone)}</span>.
                 </p>
               ) : (
                 <p className="text-sm leading-relaxed text-ink-soft">
                   {c.className && <span className="font-semibold text-ink">{c.className}: </span>}
                   Your {FIELD_LABEL[c.field] ?? c.field} says{" "}
-                  <span className="font-semibold text-ink">{formatValue(c.field, c.oldValueText)}</span>, but {emailLink} says{" "}
-                  <span className="font-semibold text-ink">{formatValue(c.field, c.newValueText)}</span>. Which should I use?
+                  <span className="font-semibold text-ink">{formatValue(c.field, c.oldValueText, timeZone)}</span>, but {emailLink} says{" "}
+                  <span className="font-semibold text-ink">{formatValue(c.field, c.newValueText, timeZone)}</span>. Which should I use?
                 </p>
               )}
               <div className="mt-3 flex gap-2">

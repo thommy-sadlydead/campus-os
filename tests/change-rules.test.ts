@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { decideChangeOutcome, normalizeForCompare, isAllowedField, ENTITY_FIELDS } from "../src/lib/change-rules";
+import { decideChangeOutcome, normalizeForCompare, isAllowedField, parseEmailDate, ENTITY_FIELDS } from "../src/lib/change-rules";
 
 describe("normalizeForCompare", () => {
   it("treats equivalent ISO date strings as equal even with different formatting", () => {
@@ -20,6 +20,29 @@ describe("normalizeForCompare", () => {
 
   it("treats null as the empty string", () => {
     expect(normalizeForCompare("location", null)).toBe("");
+  });
+});
+
+describe("parseEmailDate", () => {
+  const at = (value: string, tz = "America/New_York") => parseEmailDate(value, tz)?.toISOString() ?? null;
+
+  it("reads a time with no zone where the student is, in winter and in summer", () => {
+    expect(at("2027-01-20T14:00:00")).toBe("2027-01-20T19:00:00.000Z");
+    expect(at("2027-07-20 14:00")).toBe("2027-07-20T18:00:00.000Z");
+    expect(at("2027-01-20T14:00:00", "America/Los_Angeles")).toBe("2027-01-20T22:00:00.000Z");
+  });
+
+  it("keeps a zone the value names", () => {
+    expect(at("2027-01-20T14:00:00.000Z")).toBe("2027-01-20T14:00:00.000Z");
+    expect(at("2027-01-20T14:00:00-08:00")).toBe("2027-01-20T22:00:00.000Z");
+  });
+
+  it("puts a day with no time at the end of that day, not the evening before", () => {
+    expect(at("2027-01-20")).toBe("2027-01-21T04:59:00.000Z");
+  });
+
+  it("refuses what isn't a date", () => {
+    for (const value of ["", "next Friday", "2027-13-40", "2027-01-20T14:00 or so"]) expect(at(value)).toBeNull();
   });
 });
 
