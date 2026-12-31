@@ -79,7 +79,7 @@ To test against a local server instead of the live site, temporarily set
 3. Open the app on the oldest simulator you have (it supports iOS 15), which
    doesn't have these Apple frameworks, and check that it still starts.
 4. On an iPhone with a Sandbox Apple Account, try each of Apple's
-   [test cases](https://developer.apple.com/documentation/declaredagerange/testing-age-assurance-in-sandbox).
+   [test cases](https://developer.apple.com/documentation/storekit/testing-age-assurance-in-sandbox).
    From Safari's Web Inspector, `Capacitor.Plugins.AgeRange.requirements()`
    shows no sheet; `requestRange()` and `askParent({ description: "…" })` can.
 
