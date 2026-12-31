@@ -10,6 +10,7 @@ uses when it runs inside the app:
 | Recording that keeps going with the screen locked, and is never lost (see below) | `App/App/NativeRecorderPlugin.swift` (AVAudioRecorder, `UIBackgroundModes: audio`) | `src/components/lectures/LectureRecorder.tsx` |
 | Connect Gmail (Google blocks sign-in inside web views) | `App/App/AuthSessionPlugin.swift` (ASWebAuthenticationSession) | `src/components/email/ConnectGmailButton.tsx`, `src/lib/native-oauth.ts` |
 | Due-date reminders | `@capacitor/local-notifications` | `src/components/dashboard/NativeReminders.tsx`, `src/lib/reminders.ts` |
+| Apple's age range, and its question to a parent about a big change (iPhone and iPad, iOS 26.2 or later) | `App/App/AgeRangePlugin.swift` (DeclaredAgeRange, PermissionKit) | Not built yet: nothing on the website calls it |
 
 The plugins in `App/App` are registered in `CampusBridgeViewController.swift`.
 The website reaches them through `src/lib/native-app.ts` and does nothing
@@ -64,6 +65,23 @@ To test against a local server instead of the live site, temporarily set
 `server.url` to `http://localhost:3000` in `capacitor.config.json`, add
 `NSAppTransportSecurity` → `NSAllowsLocalNetworking = YES` to
 `App/App/Info.plist`, and run `npx cap sync ios`. Undo both before releasing.
+
+## Age range (not compiled or tried yet)
+
+`AgeRangePlugin.swift` was written from Apple's documentation (read Dec 30,
+2026) without a Mac, so before merging or releasing it:
+
+1. Build it with an Xcode that has the iOS 26.4 SDK or later. Older ones
+   don't know `requiredRegulatoryFeatures`. Build the Mac app too; the
+   plugin answers `supported: false` there.
+2. In Xcode, check the **App** target → Signing & Capabilities lists **Declared
+   Age Range**. Automatic signing should add it to the app's ID.
+3. Open the app on the oldest simulator you have (it supports iOS 15), which
+   doesn't have these Apple frameworks, and check that it still starts.
+4. On an iPhone with a Sandbox Apple Account, try each of Apple's
+   [test cases](https://developer.apple.com/documentation/declaredagerange/testing-age-assurance-in-sandbox).
+   From Safari's Web Inspector, `Capacitor.Plugins.AgeRange.requirements()`
+   shows no sheet; `requestRange()` and `askParent({ description: "…" })` can.
 
 ## Signing and release (needs the Apple Developer Program)
 
