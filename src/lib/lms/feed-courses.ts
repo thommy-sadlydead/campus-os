@@ -19,8 +19,11 @@
 // Ends", or any item that starts and ends at the same moment) becomes an
 // assignment; a "starts"/"opens" marker is skipped; anything else with a
 // duration is a calendar event, kept only when it's an exam.
+//
+// Canvas's feed has one known layout, so it has its own reader: canvas-feed.ts.
 
 import crypto from "node:crypto";
+import { analyzeCanvasFeeds } from "@/lib/lms/canvas-feed";
 import type { IcsCalendar, IcsEvent } from "@/lib/lms/ics";
 import { isExamLikeName } from "@/lib/lms/exams";
 import { LMS_PROVIDER_INFO, type FeedProvider } from "@/lib/lms/providers";
@@ -28,6 +31,8 @@ import { LMS_PROVIDER_INFO, type FeedProvider } from "@/lib/lms/providers";
 export interface FeedCourse {
   key: string;
   name: string;
+  /** The LMS's course code, when the feed has one (Canvas). */
+  code?: string;
 }
 
 export interface FeedItem {
@@ -96,7 +101,7 @@ function normalize(text: string): string {
 }
 
 /** The course's own id from an item's link, when the LMS puts one there. */
-export function courseIdFromUrl(url: string | null, provider: FeedProvider): string | null {
+export function courseIdFromUrl(url: string | null, provider: Exclude<FeedProvider, "canvas">): string | null {
   if (!url) return null;
   if (provider === "brightspace") {
     const m =
@@ -184,6 +189,7 @@ interface Located {
 }
 
 export function analyzeFeeds(provider: FeedProvider, feeds: FeedInput[]): FeedAnalysis {
+  if (provider === "canvas") return analyzeCanvasFeeds(feeds);
   const located: Located[] = [];
   for (const feed of feeds) {
     for (const event of feed.calendar.events) {

@@ -2,8 +2,8 @@ import { requireUser } from "@/lib/auth";
 import { formatPastMoment } from "@/lib/time";
 import { AppShell } from "@/components/AppShell";
 import { BackToConnect } from "@/components/connect/BackToConnect";
-import { ConnectSteps, Ui } from "@/components/connect/ConnectSteps";
-import { ConnectVideo } from "@/components/connect/ConnectVideo";
+import { CalendarLinkOption } from "@/components/connect/CalendarLinkOption";
+import { Ui } from "@/components/connect/ConnectSteps";
 import { FeedConnect } from "@/components/connect/FeedConnect";
 import { SyncButton } from "@/components/connect/SyncButton";
 import { SyncReportCard } from "@/components/connect/SyncReportCard";
@@ -13,13 +13,14 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { CardHeader } from "@/components/ui/CardHeader";
 import { CalendarIcon, LayersIcon } from "@/components/icons";
 import { getLmsConnection } from "@/lib/lms/connections";
-import { LMS_PROVIDER_INFO, type FeedProvider } from "@/lib/lms/providers";
+import { LMS_PROVIDER_INFO } from "@/lib/lms/providers";
+import type { ExtensionProvider } from "@/lib/lms/extension-protocol";
 import { parseReport } from "@/lib/lms/report";
 import { importSummary } from "@/lib/lms/extension-import";
 import { disconnectLmsAction, syncLmsAction } from "@/app/connect/actions";
 import { disconnectExtensionAction } from "@/app/connect/extension-actions";
 
-const STEPS: Record<FeedProvider, React.ReactNode[]> = {
+const STEPS: Record<ExtensionProvider, React.ReactNode[]> = {
   brightspace: [
     <>In Brightspace, open <Ui>Calendar</Ui> (it&apos;s on your homepage and in each course).</>,
     <>
@@ -42,38 +43,6 @@ const STEPS: Record<FeedProvider, React.ReactNode[]> = {
   ],
 };
 
-/** The calendar link, for students who can't use the extension (an iPhone or iPad, Safari, a phone). */
-function CalendarLinkOption({ provider, providerName }: { provider: FeedProvider; providerName: string }) {
-  return (
-    <details className="card card-pad group">
-      <summary className="flex cursor-pointer list-none items-start gap-3">
-        <span className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-surface-2 text-ink-soft">
-          <CalendarIcon className="h-[18px] w-[18px]" />
-        </span>
-        <span className="pt-0.5">
-          <span className="block text-[15px] font-semibold text-ink">No Chrome on a computer? Use your calendar link</span>
-          <span className="mt-0.5 block text-sm text-ink-soft">
-            Works anywhere, including the iPhone and iPad app. It brings in your classes, due dates and exams, but not course files,
-            directions or what you&apos;ve turned in.
-          </span>
-        </span>
-      </summary>
-      <div className="mt-5 grid gap-6 md:grid-cols-2">
-        <div>
-          <FeedConnect provider={provider} providerName={providerName} mode="connect" />
-        </div>
-        <div>
-          <ConnectVideo lms={provider} lmsName={providerName} />
-          <ConnectSteps steps={STEPS[provider]} />
-          <p className="mt-3 text-xs leading-relaxed text-ink-faint">
-            The link works like a password for your calendar, so it&apos;s encrypted before it&apos;s stored. You can disconnect any time.
-          </p>
-        </div>
-      </div>
-    </details>
-  );
-}
-
 /**
  * The Connect page for Brightspace or Blackboard. The Campus OS Chrome
  * extension is the main way in: it reads the student's courses,
@@ -81,7 +50,7 @@ function CalendarLinkOption({ provider, providerName }: { provider: FeedProvider
  * (src/lib/lms/extension-import.ts). The calendar link stays as the
  * fallback for anyone who can't use Chrome on a computer.
  */
-export async function SchoolLmsPage({ provider }: { provider: FeedProvider }) {
+export async function SchoolLmsPage({ provider }: { provider: ExtensionProvider }) {
   const user = await requireUser();
   const connection = await getLmsConnection(user.id, provider);
   const info = LMS_PROVIDER_INFO[provider];
@@ -155,7 +124,15 @@ export async function SchoolLmsPage({ provider }: { provider: FeedProvider }) {
         />
         <div className="flex flex-col gap-6">
           {extensionCard}
-          <CalendarLinkOption provider={provider} providerName={info.name} />
+          {/* For students who can't use the extension (an iPhone or iPad, Safari, a phone). */}
+          <CalendarLinkOption
+            provider={provider}
+            providerName={info.name}
+            title="No Chrome on a computer? Use your calendar link"
+            description="Works anywhere, including the iPhone and iPad app. It brings in your classes, due dates and exams, but not course files, directions or what you've turned in."
+            steps={STEPS[provider]}
+            video
+          />
         </div>
       </AppShell>
     );

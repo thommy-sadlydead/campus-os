@@ -15,6 +15,12 @@ import { PlusIcon, XIcon } from "@/components/icons";
 
 const MAX_LINKS = 12;
 
+const PLACEHOLDERS: Record<FeedProvider, string> = {
+  canvas: "https://…/feeds/calendars/user_….ics",
+  brightspace: "https://…/d2l/le/calendar/feed/…",
+  blackboard: "https://…/calendarFeed/…/learn.ics",
+};
+
 interface Row {
   key: string;
   /** The name the calendar gave it; only a different name is saved as the student's choice. */
@@ -59,7 +65,7 @@ function plural(count: number, word: string): string {
 }
 
 /**
- * Connecting Brightspace or Blackboard: paste the calendar link (or one
+ * Connecting Brightspace, Blackboard or Canvas by calendar: paste the calendar link (or one
  * per course), see the classes it holds, rename or leave any out, then
  * connect. With mode "edit" it starts from the saved links instead, for
  * changing those choices later.
@@ -183,7 +189,7 @@ export function FeedConnect({
               spellCheck={false}
               autoComplete="off"
               aria-label={i === 0 ? undefined : `Calendar link ${i + 1}`}
-              placeholder={provider === "brightspace" ? "https://…/d2l/le/calendar/feed/…" : "https://…/calendarFeed/…/learn.ics"}
+              placeholder={PLACEHOLDERS[provider]}
               value={url}
               onChange={(e) => setUrls((prev) => prev.map((u, j) => (j === i ? e.target.value : u)))}
               className="field"

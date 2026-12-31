@@ -355,6 +355,10 @@ no third-party auth.
   (iCalendar reader), `feed-courses.ts` (which course each item belongs to,
   and whether it's a deadline, an exam or noise; pure, tested),
   `feed-sync.ts` (fetch, preview, apply the student's choices).
+- **Canvas by calendar link** (`canvas-feed.ts`, the second way to connect
+  Canvas; tokens are the main one): same ids as the token sync, so a student
+  can switch without doubles. Stored as an `LmsConnection` with provider
+  "canvas"; an account never has that and a `CanvasAccount` at once.
 - **Connections** (`src/lib/lms/connections.ts`): reading/saving
   `LmsConnection`, `runLmsSync` (never throws; stores the report), and the
   nav label. Pages and actions are in `src/app/connect/`.

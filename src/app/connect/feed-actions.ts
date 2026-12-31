@@ -5,13 +5,13 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { consumeRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { getLmsConnection, readCredentials, readSettings, runLmsSync, saveLmsConnection } from "@/lib/lms/connections";
-import { analyzeFeeds, type FeedCourseSettings } from "@/lib/lms/feed-courses";
-import { FeedError, loadFeeds, MAX_FEEDS, previewCourses, type FeedCoursePreview, type FeedCredentials } from "@/lib/lms/feed-sync";
+import { type FeedCourseSettings } from "@/lib/lms/feed-courses";
+import { analyzeFeedsForUser, FeedError, loadFeeds, MAX_FEEDS, previewCourses, type FeedCoursePreview, type FeedCredentials } from "@/lib/lms/feed-sync";
 import { isFeedProvider, LMS_PROVIDER_INFO, type FeedProvider } from "@/lib/lms/providers";
 import { summarizeReport } from "@/lib/lms/report";
 import { normalizeFeedUrl, SafeFetchError } from "@/lib/lms/safe-fetch";
 
-// Brightspace and Blackboard connect through the student's calendar feed:
+// Brightspace, Blackboard and Canvas connect through the student's calendar feed:
 // paste the link, see the classes it found (rename or leave any out), then
 // connect. Every export here is a public endpoint: the provider, links and
 // choices are all checked, never trusted.
@@ -61,9 +61,9 @@ function describe(err: unknown): string {
   return "Couldn't read that calendar. Check the link and try again.";
 }
 
-async function preview(provider: FeedProvider, urls: string[], timeZone: string): Promise<FeedPreviewResult> {
+async function preview(userId: string, provider: FeedProvider, urls: string[], timeZone: string): Promise<FeedPreviewResult> {
   const loaded = await loadFeeds(urls, timeZone);
-  const analysis = analyzeFeeds(provider, loaded.feeds);
+  const analysis = await analyzeFeedsForUser(prisma, userId, provider, loaded.feeds);
   if (analysis.items.length === 0) {
     return {
       error: `That calendar doesn't have any due dates in it yet. Check that it's your ${LMS_PROVIDER_INFO[provider].name} calendar for all your courses.`,
@@ -82,7 +82,7 @@ export async function previewFeedAction(provider: string, urls: unknown): Promis
     return { error: "That's a lot of tries in a short time. Wait a bit and try again." };
   }
   try {
-    return await preview(provider, cleaned, user.timezone);
+    return await preview(user.id, provider, cleaned, user.timezone);
   } catch (err) {
     return { error: describe(err) };
   }
@@ -96,6 +96,10 @@ export async function connectFeedAction(provider: string, urls: unknown, choices
   if (typeof cleaned === "string") return { error: cleaned };
   if (!(await consumeRateLimit(`lms-connect:${user.id}`, RATE_LIMITS.lmsConnect))) {
     return { error: "That's a lot of tries in a short time. Wait a bit and try again." };
+  }
+  // One Canvas connection at a time: the token brings in more, so the link never replaces it silently.
+  if (provider === "canvas" && (await prisma.canvasAccount.count({ where: { userId: user.id } })) > 0) {
+    return { error: "Canvas is already connected with an access token. Disconnect it first to use your calendar link." };
   }
   try {
     await loadFeeds(cleaned, user.timezone);
@@ -120,7 +124,7 @@ export async function previewSavedFeedAction(provider: string): Promise<FeedPrev
   if (!connection) return { error: `${LMS_PROVIDER_INFO[provider].name} isn't connected.` };
   try {
     const { feedUrls } = readCredentials<FeedCredentials>(connection.credentialsEnc);
-    const result = await preview(provider, feedUrls, user.timezone);
+    const result = await preview(user.id, provider, feedUrls, user.timezone);
     return { ...result, choices: readSettings<FeedCourseSettings>(connection.settings, { courses: {} }).courses };
   } catch (err) {
     return { error: describe(err) };
