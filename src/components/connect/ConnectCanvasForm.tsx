@@ -52,8 +52,16 @@ export function ConnectCanvasForm() {
           required
           placeholder="Paste your Canvas access token"
           autoComplete="off"
+          aria-describedby="accessToken-help"
           className="field"
         />
+        <p id="accessToken-help" className="mt-1.5 text-xs text-ink-faint">
+          Don&apos;t have one?{" "}
+          <a href="#token-steps" className="font-medium text-ink underline underline-offset-2">
+            See how to get it
+          </a>
+          .
+        </p>
       </div>
 
       {state?.error && (
