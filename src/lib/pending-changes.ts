@@ -6,6 +6,7 @@ import {
   isAllowedField,
   isDateField,
   isDayOnly,
+  isUsableValue,
   parseEmailDate,
   type EntityType,
 } from "@/lib/change-rules";
@@ -17,17 +18,14 @@ export { ENTITY_FIELDS };
 // The conflict-resolution engine behind "email never overwrites your
 // schedule/assignments directly." Every fact an email-intelligence pass
 // finds comes through proposeChange() here, which uses decideChangeOutcome
-// (src/lib/change-rules.ts) to pick one of three outcomes:
+// (src/lib/change-rules.ts) to pick one of two outcomes:
 //
 //   1. The field already holds the same value -> nothing to do. Logged as
 //      an already-resolved PendingChange for the record ("confirmed"),
 //      but never surfaced as something the student needs to act on.
-//   2. The field is empty on our side (Canvas never had it) -> genuinely
-//      unambiguous new information, applied immediately. Still logged, so
-//      there's a visible trail of what changed and why.
-//   3. The field holds a *different* value -> a real conflict. Always
-//      PENDING, always shown to the student with both versions, never
-//      auto-applied.
+//   2. Anything else, an empty field included -> PENDING, shown to the
+//      student, never applied until they accept it. An email's sender is
+//      only a claim, so no email is trusted to fill in a date by itself.
 //
 // A proposal for a brand-new record (entityId === null — an exam or
 // assignment Canvas doesn't list at all) is always PENDING too: creating a
@@ -145,6 +143,7 @@ export async function proposeChange(proposed: ProposeChangeInput): Promise<void>
     if (!at) return; // asking about a date we can't read would only fail when it's accepted
     input.newValueText = at.toISOString();
   }
+  if (!isUsableValue(input.field, input.newValueText)) return;
 
   if (input.entityId === null) {
     // New record — always requires a human decision.
@@ -195,28 +194,7 @@ export async function proposeChange(proposed: ProposeChangeInput): Promise<void>
     return;
   }
 
-  if (outcome === "auto-apply") {
-    // Genuinely new information Canvas never had — unambiguous, apply now.
-    await applyFieldValue(input.entityType, input.entityId, input.field, input.newValueText, input.timeZone);
-    await prisma.pendingChange.create({
-      data: {
-        userId: input.userId,
-        classId: input.classId,
-        sourceEmailId: input.sourceEmailId,
-        entityType: input.entityType,
-        entityId: input.entityId,
-        field: input.field,
-        oldValueText,
-        newValueText: input.newValueText,
-        reason: `Canvas didn't have this — added automatically from ${input.sourceLabel}.`,
-        status: "ACCEPTED",
-        resolvedAt: new Date(),
-      },
-    });
-    return;
-  }
-
-  // A real conflict — always ask.
+  // Something new or different — always ask.
   await prisma.pendingChange.create({
     data: {
       userId: input.userId,
@@ -227,7 +205,9 @@ export async function proposeChange(proposed: ProposeChangeInput): Promise<void>
       field: input.field,
       oldValueText,
       newValueText: input.newValueText,
-      reason: `${input.sourceLabel} disagrees with what's currently on file.`,
+      reason: oldValueText
+        ? `${input.sourceLabel} disagrees with what's currently on file.`
+        : `${input.sourceLabel} has something that isn't on file yet.`,
       status: "PENDING",
     },
   });

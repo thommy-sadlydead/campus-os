@@ -627,8 +627,7 @@ model Email {
 
 // The conflict-resolution queue: email intelligence NEVER writes directly
 // into Class/ScheduleEvent/Assignment/Exam. It proposes a change here, and
-// only a user decision (or an unambiguous new-value-with-no-existing-value
-// case) applies it.
+// only a user decision applies it.
 //
 // `status` is a String, not a Prisma enum — see the note above
 // Assignment.status. Application-level values: "PENDING" | "ACCEPTED" |

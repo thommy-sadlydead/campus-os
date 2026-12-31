@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { findByHint } from "@/lib/change-rules";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret } from "@/lib/crypto";
@@ -16,26 +17,11 @@ async function findEntityId(entityType: EntityType, classId: string, hint: strin
   if (entityType === "Class") return classId;
   if (!hint) return null;
 
-  const words = hint
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((w) => w.length >= 4);
-
   if (entityType === "Exam") {
-    const exams = await prisma.exam.findMany({ where: { classId } });
-    const match = exams.find((e) => {
-      const name = e.name.toLowerCase();
-      return name.includes(hint.toLowerCase()) || words.some((w) => name.includes(w));
-    });
-    return match?.id ?? null;
+    return findByHint(await prisma.exam.findMany({ where: { classId }, select: { id: true, name: true } }), hint)?.id ?? null;
   }
   if (entityType === "Assignment") {
-    const assignments = await prisma.assignment.findMany({ where: { classId } });
-    const match = assignments.find((a) => {
-      const name = a.name.toLowerCase();
-      return name.includes(hint.toLowerCase()) || words.some((w) => name.includes(w));
-    });
-    return match?.id ?? null;
+    return findByHint(await prisma.assignment.findMany({ where: { classId }, select: { id: true, name: true } }), hint)?.id ?? null;
   }
   if (entityType === "ScheduleEvent") {
     const first = await prisma.scheduleEvent.findFirst({ where: { classId } });

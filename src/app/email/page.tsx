@@ -111,6 +111,16 @@ export default async function EmailPage({
     }),
   ]);
 
+  // Which exam or assignment each change is about.
+  const changed = { id: { in: pendingChangesRaw.flatMap((c) => c.entityId ?? []) }, class: { userId: user.id } };
+  const named = (
+    await Promise.all([
+      prisma.exam.findMany({ where: changed, select: { id: true, name: true } }),
+      prisma.assignment.findMany({ where: changed, select: { id: true, name: true } }),
+    ])
+  ).flat();
+  const recordNames = new Map(named.map((r) => [r.id, r.name]));
+
   return (
     <AppShell active="/email" userName={user.name ?? user.email}>
       <PageHeader
@@ -148,7 +158,9 @@ export default async function EmailPage({
           newValueText: c.newValueText,
           reason: c.reason,
           className: c.class?.name ?? null,
+          recordName: (c.entityId && recordNames.get(c.entityId)) || null,
           sourceSubject: c.sourceEmail?.subject ?? null,
+          sourceAddress: c.sourceEmail?.fromAddress ?? null,
           sourceGmailId: c.sourceEmail?.gmailMessageId ?? null,
         }))}
       />

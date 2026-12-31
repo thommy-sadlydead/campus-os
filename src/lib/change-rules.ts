@@ -56,19 +56,43 @@ export function normalizeForCompare(field: string, value: string | null): string
   return value.trim().toLowerCase();
 }
 
-export type ChangeOutcome = "same" | "auto-apply" | "conflict";
+/** False for a date or number that can't be read. Asking about one would only fail when the student accepts it. */
+export function isUsableValue(field: string, value: string): boolean {
+  if (!value.trim()) return false;
+  if (DATE_FIELDS.has(field)) return !isNaN(new Date(value).getTime());
+  if (NUMBER_FIELDS.has(field)) return !isNaN(Number(value));
+  return true;
+}
 
 /**
- * The heart of "email never silently overwrites your schedule": given
- * what's currently on file and what an email proposes, decide whether
- * this is nothing new (same), safe to apply automatically (auto-apply —
- * the field was empty, so there's nothing to conflict with), or a real
- * conflict that must be shown to the student (conflict).
+ * The one record an email's wording points at: a name containing the whole
+ * hint, or else the only name sharing a longer word with it. Null when it
+ * could be several ("Exam 3" shares "exam" with every exam).
+ */
+export function findByHint<T extends { name: string }>(records: T[], hint: string): T | null {
+  const wanted = hint.trim().toLowerCase();
+  if (!wanted) return null;
+  const named = (test: (name: string) => boolean) => records.filter((r) => test(r.name.toLowerCase()));
+  const exact = named((name) => name === wanted);
+  if (exact.length === 1) return exact[0];
+  const whole = named((name) => name.includes(wanted));
+  if (whole.length > 0) return whole.length === 1 ? whole[0] : null;
+  const words = wanted.split(/\s+/).filter((w) => w.length >= 4);
+  const close = named((name) => words.some((w) => name.includes(w)));
+  return close.length === 1 ? close[0] : null;
+}
+
+export type ChangeOutcome = "same" | "ask";
+
+/**
+ * The heart of "email never changes your schedule on its own": either the
+ * email says what's already on file (same), or the student is asked (ask).
+ * That includes a field with nothing on file, because anyone can send an
+ * email and put any name on it.
  */
 export function decideChangeOutcome(oldValueText: string | null, newValueText: string, field: string): ChangeOutcome {
   if (normalizeForCompare(field, oldValueText) === normalizeForCompare(field, newValueText)) return "same";
-  if (oldValueText == null || oldValueText === "") return "auto-apply";
-  return "conflict";
+  return "ask";
 }
 
 export function isAllowedField(entityType: EntityType, field: string): boolean {

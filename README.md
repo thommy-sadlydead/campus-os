@@ -382,10 +382,9 @@ data," "everything Canvas already has doesn't need Gmail's confirmation"):
 - **Already matches what's on file** → nothing happens to your data, but
   it's logged as confirmed (visible in the email's history) so you can see
   the professor's email was consistent with Canvas.
-- **Canvas never had this field at all** (e.g. no room set for a class) →
-  applied automatically — there's nothing to conflict with, so asking would
-  just be friction. Still logged, so there's a visible trail of what
-  changed and why.
+- **There's nothing on file yet** (e.g. no room set for a class) → you're
+  asked, with the sender's address. Anyone can send an email under any
+  name, so none fills in a date by itself.
 - **Conflicts with an existing value** → always shown to you, exactly per
   spec: *"Your schedule says the ECON 201 exam is Tuesday, but your
   professor emailed that it was moved to Wednesday. Which should I use?"*
@@ -448,7 +447,7 @@ Two design decisions worth knowing about:
 - **Email never writes directly into your schedule/assignments.** Every
   fact an email-intelligence pass extracts becomes a `PendingChange` row
   first — see [Email intelligence](#email-intelligence) for exactly when
-  that applies automatically vs. asks you.
+  it asks you.
 
 ## Priority engine
 
@@ -791,7 +790,7 @@ Not built — one deliberately flagged gap, unrelated to the phase plan:
   phases 1-4 build: the original 19 on the priority
   engine (urgency bucketing, ranking, the minutes-mode matcher, workload
   summary, the heuristic estimator); 21 from phases 2/4 on
-  `tests/change-rules.test.ts` (the same-value/auto-apply/conflict decision
+  `tests/change-rules.test.ts` (the same-value/ask decision
   behind "email never silently overwrites your schedule") and
   `tests/email-classify-heuristic.test.ts` (class matching and email
   categorization without an API key); and 22 new ones from phase 3 —
