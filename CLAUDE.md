@@ -663,7 +663,10 @@ Two known-good workarounds, both used this session:
   Schedule; "Not now" sets the `campusos_times_not_now` cookie for a year;
   any one meeting time ends it. The meeting count isn't even queried once
   the cookie is set. Importing times from a screenshot or a school
-  schedule is not built (it needs AI image reading and a preview step).
+  schedule is not built (it needs AI image reading and a preview step). Schedule lists
+  the classes that still have no time (`MissingTimesCard`), each a button that
+  opens the add form on that class; "Hide" sets
+  `campusos_missing_times_hidden` for four months.
 - **Course names lose their section and term** (`cleanCourseName` in
   `src/lib/lms/course-name.ts`, applied in `applyLmsCourses` on every
   sync, so stored names are tidied the next time each student syncs):
