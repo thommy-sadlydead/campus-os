@@ -352,7 +352,9 @@ no third-party auth.
   `src/lib/lms/extension-auth.ts`; payloads checked by
   `extension-protocol.ts`; saved by `extension-import.ts` through the
   shared LMS and materials code). `LmsConnection.method` is "extension"
-  for these, and `runLmsSync` refuses to sync them server-side. Keep
+  for these, and `runLmsSync` refuses to sync them server-side. Until
+  `CHROME_EXTENSION_URL` is set, `SchoolLmsPage` opens with the calendar
+  link and tucks the extension away below it. Keep
   `chrome-extension/src/api.js` and `extension-protocol.ts` in step
   (`tests/extension-sync.test.ts` runs the extension's payloads through the
   app's schemas). The extension has no build step, so what's reviewed is

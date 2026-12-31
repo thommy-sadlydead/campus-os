@@ -233,17 +233,17 @@
       ov.highlight(btn, at, btnAt + 0.6, 12);
       ov.tap(() => { const r = rectIn(btn, stage); return { x: r.cx, y: r.cy }; }, btnAt);
       const cap = makeCaption(stage, step, total, caption);
-      // Brightspace and Blackboard lead with the Chrome extension, so their
-      // calendar-link form is in a closed "No Chrome on a computer?" section
-      // below the fold: open it, and when the button would sit under the
-      // caption, scroll the section to the top. Pages whose form already
+      // On Brightspace and Blackboard the calendar-link form is under its own
+      // heading, or, once the Chrome extension can be installed, in a closed
+      // section below the fold: open that, and when the button would sit under
+      // the caption, scroll the heading to the top. Pages whose form already
       // fits (Canvas, Schoology) stay at the top.
       const first = plan.length ? plan[0].el : btn;
       const section = first.closest("details");
       if (section) section.open = true;
       window.scrollTo(0, 0);
       const capTop = stage.lastElementChild.getBoundingClientRect().top;
-      const anchor = section || first; // the section's heading, just under the top bar
+      const anchor = section || first.closest("[data-feed-card]") || first; // the section's heading, just under the top bar
       const scrollY = btn.getBoundingClientRect().bottom > capTop - 12 ? Math.max(0, Math.round(anchor.getBoundingClientRect().top - 64)) : 0;
       return (t) => {
         let focused = null;

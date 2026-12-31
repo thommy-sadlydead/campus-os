@@ -173,7 +173,7 @@ export function ExtensionConnect({
                   <ExternalIcon className="h-3.5 w-3.5" />
                 </a>
               ) : (
-                <p className="mt-1 text-[13px] text-ink-faint">The extension is on its way to the Chrome Web Store. Until then, use your calendar link below.</p>
+                <p className="mt-1 text-[13px] text-ink-faint">The extension is on its way to the Chrome Web Store. Until then, use your calendar link.</p>
               )}
             </>
           )}

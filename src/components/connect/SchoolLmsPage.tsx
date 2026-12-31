@@ -2,7 +2,7 @@ import { requireUser } from "@/lib/auth";
 import { formatPastMoment } from "@/lib/time";
 import { AppShell } from "@/components/AppShell";
 import { BackToConnect } from "@/components/connect/BackToConnect";
-import { CalendarLinkOption } from "@/components/connect/CalendarLinkOption";
+import { CalendarLinkOption, CalendarLinkSetup, MoreOptionCard } from "@/components/connect/CalendarLinkOption";
 import { Ui } from "@/components/connect/ConnectSteps";
 import { FeedConnect } from "@/components/connect/FeedConnect";
 import { SyncButton } from "@/components/connect/SyncButton";
@@ -47,8 +47,10 @@ const STEPS: Record<ExtensionProvider, React.ReactNode[]> = {
  * The Connect page for Brightspace or Blackboard. The Campus OS Chrome
  * extension is the main way in: it reads the student's courses,
  * assignments and files with the sign-in they already have
- * (src/lib/lms/extension-import.ts). The calendar link stays as the
- * fallback for anyone who can't use Chrome on a computer.
+ * (src/lib/lms/extension-import.ts). The calendar link is the fallback for
+ * anyone who can't use Chrome on a computer. Until the extension can be
+ * installed (no CHROME_EXTENSION_URL), the calendar link comes first and
+ * the extension is tucked away below it.
  */
 export async function SchoolLmsPage({ provider }: { provider: ExtensionProvider }) {
   const user = await requireUser();
@@ -95,23 +97,36 @@ export async function SchoolLmsPage({ provider }: { provider: ExtensionProvider 
     );
   }
 
-  const extensionCard = (
+  const extensionSetup = (
+    <div className="mt-5">
+      <ExtensionConnect provider={provider} providerName={info.name} installUrl={installUrl} accountEmail={user.email} connected={false} />
+    </div>
+  );
+  const takeover = connection && (
+    <p className="mt-4 border-t border-border-soft pt-4 text-xs leading-relaxed text-ink-faint">
+      Once the extension imports your courses, it takes over from your calendar link, and deadlines already here from the calendar
+      are merged with the full ones instead of showing twice.
+    </p>
+  );
+  const extensionCard = installUrl ? (
     <div className="card card-pad">
       <CardHeader
         icon={<LayersIcon className="h-[18px] w-[18px]" />}
         title={connection ? "Get course files and full assignments" : "Connect with the Campus OS extension"}
         description={`Brings in your ${info.fullName} courses, assignments with their directions and due dates, and course files: slides, PDFs, Word documents and pages.`}
       />
-      <div className="mt-5">
-        <ExtensionConnect provider={provider} providerName={info.name} installUrl={installUrl} accountEmail={user.email} connected={false} />
-      </div>
-      {connection && (
-        <p className="mt-4 border-t border-border-soft pt-4 text-xs leading-relaxed text-ink-faint">
-          Once the extension imports your courses, it takes over from your calendar link, and deadlines already here from the calendar
-          are merged with the full ones instead of showing twice.
-        </p>
-      )}
+      {extensionSetup}
+      {takeover}
     </div>
+  ) : (
+    <MoreOptionCard
+      icon={<LayersIcon className="h-[18px] w-[18px]" />}
+      title="Course files, with a Chrome extension (coming soon)"
+      description="It will also bring in assignment directions and course files, from Chrome on a computer."
+    >
+      {extensionSetup}
+      {takeover}
+    </MoreOptionCard>
   );
 
   if (!connection) {
@@ -120,26 +135,46 @@ export async function SchoolLmsPage({ provider }: { provider: ExtensionProvider 
         <BackToConnect />
         <PageHeader
           title={`Connect ${info.name}`}
-          description={`Brings in your ${info.fullName} classes, assignments, due dates and course files. Campus OS only reads them; it can't change anything in ${info.name}.`}
+          description={`Brings in your ${info.fullName} classes, ${
+            installUrl ? "assignments, due dates and course files" : "due dates and exams"
+          }. Campus OS only reads them; it can't change anything in ${info.name}.`}
         />
         <div className="flex flex-col gap-6">
-          {extensionCard}
-          {/* For students who can't use the extension (an iPhone or iPad, Safari, a phone). */}
-          <CalendarLinkOption
-            provider={provider}
-            providerName={info.name}
-            title="No Chrome on a computer? Use your calendar link"
-            description="Works anywhere, including the iPhone and iPad app. It brings in your classes, due dates and exams, but not course files, directions or what you've turned in."
-            steps={STEPS[provider]}
-            video
-          />
+          {installUrl ? (
+            <>
+              {extensionCard}
+              {/* For students who can't use the extension (an iPhone or iPad, Safari, a phone). */}
+              <CalendarLinkOption
+                provider={provider}
+                providerName={info.name}
+                title="No Chrome on a computer? Use your calendar link"
+                description="Works anywhere, including the iPhone and iPad app. It brings in your classes, due dates and exams, but not course files, directions or what you've turned in."
+                steps={STEPS[provider]}
+                video
+              />
+            </>
+          ) : (
+            <>
+              <div className="card card-pad" data-feed-card>
+                <CardHeader
+                  icon={<CalendarIcon className="h-[18px] w-[18px]" />}
+                  title="Use your calendar link"
+                  description={`Copy one link from ${info.name} and paste it here. It doesn't bring in course files, directions or what you've turned in.`}
+                />
+                <CalendarLinkSetup provider={provider} providerName={info.name} steps={STEPS[provider]} video />
+              </div>
+              {extensionCard}
+            </>
+          )}
         </div>
       </AppShell>
     );
   }
 
   // Connected by calendar link.
-  const limits = `Your calendar brings in classes, due dates and exams. Directions, what you've turned in and course files stay in ${info.name} unless you connect the extension, so check work off here as you finish it.`;
+  const limits = `Your calendar brings in classes, due dates and exams. Directions, what you've turned in and course files stay in ${info.name}${
+    installUrl ? " unless you connect the extension" : ""
+  }, so check work off here as you finish it.`;
   return (
     <AppShell active="/connect" userName={user.name ?? user.email}>
       <BackToConnect />
@@ -166,7 +201,7 @@ export async function SchoolLmsPage({ provider }: { provider: ExtensionProvider 
         }
       />
       <div className="flex flex-col gap-6">
-        {extensionCard}
+        {installUrl && extensionCard}
         <SyncReportCard report={parseReport(connection.lastSyncReport)} lmsName={info.name} tz={user.timezone} footnote={limits} />
         <div className="card card-pad">
           <CardHeader
@@ -176,6 +211,7 @@ export async function SchoolLmsPage({ provider }: { provider: ExtensionProvider 
           />
           <FeedConnect provider={provider} providerName={info.name} mode="edit" />
         </div>
+        {!installUrl && extensionCard}
       </div>
     </AppShell>
   );
