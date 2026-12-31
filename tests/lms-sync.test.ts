@@ -284,6 +284,71 @@ describe("applyLmsCourses", () => {
     expect(result.classes).toEqual([{ name: "Art", assignments: 0, newAssignments: 0, exams: 0, problem: "Couldn't load." }]);
   });
 
+  describe("a date the student approved from an email", () => {
+    const APPROVED = new Date("2026-10-10T03:59:00Z");
+    const MOVED = new Date("2026-10-15T03:59:00Z");
+    const course = (at: Date | null): LmsCourseInput => ({
+      id: "c1",
+      name: "Biology",
+      code: "BIO",
+      problem: null,
+      assignments: [
+        { id: "a1", name: "Lab report", description: null, dueAt: at, pointsPossible: 10, url: null, submission: "unsubmitted", tracksSubmissions: true, isExam: false },
+      ],
+      exams: [{ id: "event:1", name: "Unit test", examAt: at, location: null, url: null }],
+    });
+    // Syncs once, then approves another date for both, the way resolvePendingChange does.
+    async function approvedAfterSync(first: Date | null) {
+      const { prisma, db } = createFakePrisma();
+      const sync = (at: Date | null) => applyLmsCourses(prisma, "me", "canvas", [course(at)], NOW);
+      const dates = () => [db.assignment[0].dueAt, db.exam[0].examAt];
+      await sync(first);
+      expect(dates()).toEqual([first, first]);
+      db.assignment[0].dueAt = APPROVED;
+      db.exam[0].examAt = APPROVED;
+      return { sync, dates };
+    }
+
+    it("stays while the LMS keeps reporting its old date", async () => {
+      const { sync, dates } = await approvedAfterSync(new Date(SOON));
+      await sync(new Date(SOON));
+      await sync(new Date(SOON));
+      expect(dates()).toEqual([APPROVED, APPROVED]);
+    });
+
+    it("stays when the LMS never had a date", async () => {
+      const { sync, dates } = await approvedAfterSync(null);
+      await sync(null);
+      expect(dates()).toEqual([APPROVED, APPROVED]);
+    });
+
+    it("gives way when the LMS's own date changes, or is taken away", async () => {
+      const moved = await approvedAfterSync(new Date(SOON));
+      await moved.sync(MOVED);
+      expect(moved.dates()).toEqual([MOVED, MOVED]);
+      const removed = await approvedAfterSync(new Date(SOON));
+      await removed.sync(null);
+      expect(removed.dates()).toEqual([null, null]);
+    });
+
+    it("gives way when the LMS catches up and later goes back", async () => {
+      const { sync, dates } = await approvedAfterSync(new Date(SOON));
+      await sync(APPROVED);
+      await sync(new Date(SOON));
+      expect(dates()).toEqual([new Date(SOON), new Date(SOON)]);
+    });
+
+    it("follows the LMS for work synced before its date was recorded", async () => {
+      const { prisma, db } = createFakePrisma();
+      await applyLmsCourses(prisma, "me", "canvas", [course(new Date(SOON))], NOW);
+      db.assignment[0].lmsDueAt = null;
+      db.exam[0].lmsExamAt = null;
+      await applyLmsCourses(prisma, "me", "canvas", [course(MOVED)], NOW);
+      expect(db.assignment[0]).toMatchObject({ dueAt: MOVED, lmsDueAt: MOVED });
+      expect(db.exam[0]).toMatchObject({ examAt: MOVED, lmsExamAt: MOVED });
+    });
+  });
+
   it("removes an exam whose assignment the LMS no longer treats as one, and closes its pending email change", async () => {
     const { prisma, db } = createFakePrisma({
       class: [{ id: "c1", userId: "me", lmsProvider: "canvas", lmsCourseId: "1", name: "Art", code: "ART", color: 1, archived: false }],

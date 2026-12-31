@@ -11,6 +11,8 @@
 //   already stored (assignments: null) rather than losing them.
 // - Nothing the LMS stops listing is deleted, and a student's own marks
 //   stick unless the LMS knows better (src/lib/lms/status.ts).
+// - A date the student approved from an email (src/lib/pending-changes.ts)
+//   stays until the LMS's own date changes; the newest news wins.
 // - Rows are only written when something changed.
 // - A course's name loses its section and term ("(01) 2026FA"), and an
 //   exam the LMS gave no date gets the one written in its name ("Exam #2 –
@@ -87,6 +89,17 @@ function isUniqueViolation(err: unknown): boolean {
 
 function sameTime(a: Date | null, b: Date | null): boolean {
   return (a?.getTime() ?? null) === (b?.getTime() ?? null);
+}
+
+/**
+ * The date to store. It only moves when the LMS's own date did, so an LMS
+ * that keeps repeating the old date doesn't undo one approved from an email.
+ * Compared to the minute: Canvas says 11:59:59 PM with a token and 11:59:00
+ * in its calendar link, and moving from one to the other isn't a new date.
+ */
+function nextDate(current: Date | null, lmsBefore: Date | null, lmsNow: Date | null): Date | null {
+  const minute = (d: Date | null) => (d ? Math.floor(d.getTime() / 60_000) : null);
+  return minute(lmsBefore) === minute(lmsNow) ? current : lmsNow;
 }
 
 /** Later entries with the same id are dropped (a calendar feed can list one event twice). */
@@ -207,6 +220,7 @@ async function applyAssignments(
       name: true,
       description: true,
       dueAt: true,
+      lmsDueAt: true,
       pointsPossible: true,
       lmsUrl: true,
       status: true,
@@ -220,11 +234,12 @@ async function applyAssignments(
 
   for (const input of uniqueById(assignments)) {
     const existing = byItem.get(input.id) ?? null;
+    const dueAt = existing ? nextDate(existing.dueAt, existing.lmsDueAt, input.dueAt) : input.dueAt;
     const decision = decideAssignmentStatus({
       existing,
       reported: input.submission,
       tracksSubmissions: input.tracksSubmissions,
-      dueAt: input.dueAt,
+      dueAt,
       now,
     });
 
@@ -238,7 +253,8 @@ async function applyAssignments(
             lmsSubmission: decision.lmsSubmission,
             name: input.name,
             description: input.description,
-            dueAt: input.dueAt,
+            dueAt,
+            lmsDueAt: input.dueAt,
             pointsPossible: input.pointsPossible ?? null,
             status: decision.status,
             // A heuristic estimate so the dashboard is useful immediately;
@@ -261,7 +277,8 @@ async function applyAssignments(
     const data: Record<string, unknown> = {};
     if (existing.name !== input.name) data.name = input.name;
     if (existing.description !== input.description) data.description = input.description;
-    if (!sameTime(existing.dueAt, input.dueAt)) data.dueAt = input.dueAt;
+    if (!sameTime(existing.dueAt, dueAt)) data.dueAt = dueAt;
+    if (!sameTime(existing.lmsDueAt, input.dueAt)) data.lmsDueAt = input.dueAt;
     if (input.pointsPossible !== undefined && existing.pointsPossible !== input.pointsPossible) data.pointsPossible = input.pointsPossible;
     if (input.url && existing.lmsUrl !== input.url) data.lmsUrl = input.url;
     if (existing.status !== decision.status) data.status = decision.status;
@@ -289,7 +306,7 @@ async function applyExams(prisma: PrismaClient, classId: string, course: LmsCour
 
   const stored = await prisma.exam.findMany({
     where: { classId, lmsItemId: { not: null } },
-    select: { id: true, lmsItemId: true, name: true, examAt: true, location: true, lmsUrl: true },
+    select: { id: true, lmsItemId: true, name: true, examAt: true, lmsExamAt: true, location: true, lmsUrl: true },
   });
   const byItem = new Map(stored.map((e) => [e.lmsItemId as string, e]));
 
@@ -298,7 +315,15 @@ async function applyExams(prisma: PrismaClient, classId: string, course: LmsCour
     if (!existing) {
       try {
         await prisma.exam.create({
-          data: { classId, lmsItemId: exam.id, lmsUrl: exam.url, name: exam.name, examAt: exam.examAt, location: exam.location },
+          data: {
+            classId,
+            lmsItemId: exam.id,
+            lmsUrl: exam.url,
+            name: exam.name,
+            examAt: exam.examAt,
+            lmsExamAt: exam.examAt,
+            location: exam.location,
+          },
         });
       } catch (err) {
         if (!isUniqueViolation(err)) throw err;
@@ -307,7 +332,9 @@ async function applyExams(prisma: PrismaClient, classId: string, course: LmsCour
     }
     const data: Record<string, unknown> = {};
     if (existing.name !== exam.name) data.name = exam.name;
-    if (!sameTime(existing.examAt, exam.examAt)) data.examAt = exam.examAt;
+    const examAt = nextDate(existing.examAt, existing.lmsExamAt, exam.examAt);
+    if (!sameTime(existing.examAt, examAt)) data.examAt = examAt;
+    if (!sameTime(existing.lmsExamAt, exam.examAt)) data.lmsExamAt = exam.examAt;
     if (exam.url && existing.lmsUrl !== exam.url) data.lmsUrl = exam.url;
     // A room the student typed in stays; the LMS only fills an empty one.
     if (exam.location && !existing.location) data.location = exam.location;
