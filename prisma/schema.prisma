@@ -255,6 +255,11 @@ model Assignment {
   name               String
   description        String? // full assignment text, when Canvas/email provides it
   dueAt              DateTime?
+  // The due date the LMS last reported. dueAt can differ when the student
+  // approved another one from an email; a sync changes dueAt only when
+  // this changes (src/lib/lms/apply.ts). Null: none, or not synced since
+  // this column was added.
+  lmsDueAt           DateTime?
   pointsPossible     Float?
   status             String    @default("NOT_STARTED")
   estimatedMinutes   Int? // rolled up from tasks once broken down, or a direct estimate
@@ -299,6 +304,7 @@ model Exam {
   lmsUrl             String?
   name               String
   examAt             DateTime?
+  lmsExamAt          DateTime? // like Assignment.lmsDueAt
   location           String?
   weight             Float?
   notes              String?
