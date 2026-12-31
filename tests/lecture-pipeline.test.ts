@@ -10,7 +10,7 @@ const fake = vi.hoisted(() => ({
   submitted: [] as Params[],
   submit: (() => ({ id: "t" })) as (params: Params, n: number) => { id: string },
   transcript: {} as Record<string, unknown>,
-  ageRangeHigh: null as number | null,
+  agePaused: false,
   deleted: [] as string[],
   askedForNotes: 0,
 }));
@@ -19,7 +19,7 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     lecture: {
-      findUnique: async () => ({ ...fake.row, class: { user: { ageRangeHigh: fake.ageRangeHigh } } }),
+      findUnique: async () => ({ ...fake.row, class: { user: { agePaused: fake.agePaused } } }),
       update: async ({ data }: { data: Partial<Row> }) => Object.assign(fake.row, data),
       updateMany: async ({ where, data }: { where: Partial<Row>; data: Partial<Row> }) => {
         const matches = Object.entries(where).every(([key, value]) => fake.row[key as keyof Row] === value);
@@ -62,7 +62,7 @@ beforeEach(() => {
   fake.submitted = [];
   fake.submit = (_params, n) => ({ id: `t${n}` });
   fake.transcript = {};
-  fake.ageRangeHigh = null;
+  fake.agePaused = false;
   fake.deleted = [];
   fake.askedForNotes = 0;
 });
@@ -130,7 +130,7 @@ it("allows six new lectures a day", async () => {
 describe("advanceLecture on a paused account", () => {
   beforeEach(() => {
     Object.assign(fake.row, { status: "TRANSCRIBING", assemblyaiId: "t1" });
-    fake.ageRangeHigh = 13;
+    fake.agePaused = true;
   });
 
   it("saves a finished transcript, deletes AssemblyAI's copy and writes no notes", async () => {
@@ -143,7 +143,7 @@ describe("advanceLecture on a paused account", () => {
   });
 
   it("writes the notes on any other account", async () => {
-    fake.ageRangeHigh = 16;
+    fake.agePaused = false;
     fake.transcript = { status: "completed", text: "Hello class" };
     await advanceLecture("l1");
     expect(fake.askedForNotes).toBe(1);

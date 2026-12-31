@@ -233,7 +233,7 @@ no third-party auth.
   account to `/paused`. A new route that uses `getCurrentUser()` or its own
   token must check `isPaused(user)` or `isAccountPaused(userId)` itself
   (`tests/age-range.test.ts` lists the ones there are). A pause is lifted only
-  by hand, by clearing `ageRangeLow`, `ageRangeHigh` and `ageRangeAt`.
+  by hand: `agePaused` false and `ageCheckedAt` null.
 - **Optional features are switched per account** (`src/lib/features.ts`,
   picked at `/welcome` and under Account → Features). Server code asks
   `featuresFor(user)` (`src/lib/features-server.ts`); client components

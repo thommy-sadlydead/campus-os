@@ -111,7 +111,7 @@ export async function submitTranscription(lectureId: string, audioUrl: string, {
 export async function advanceLecture(lectureId: string): Promise<void> {
   const lecture = await prisma.lecture.findUnique({
     where: { id: lectureId },
-    include: { class: { select: { user: { select: { ageRangeHigh: true } } } } },
+    include: { class: { select: { user: { select: { agePaused: true } } } } },
   });
   if (!lecture) return;
   // The transcription webhook gets here with nobody signed in. A paused

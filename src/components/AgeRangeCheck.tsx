@@ -20,7 +20,7 @@ function declinedRecently(key: string): boolean {
 
 /**
  * In the iPhone and iPad app, where Apple says the law asks for it: gets the
- * student's age range from Apple and saves it. Apple decides whether to show
+ * student's age range from Apple and sends it to be checked. Apple decides whether to show
  * its sheet. No answer, a "no", an error, an older phone, an older app and the
  * website all change nothing. Renders nothing.
  */

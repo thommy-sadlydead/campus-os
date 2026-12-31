@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ACCOUNT_PAUSED, isPaused, parseAgeRange, shouldAskAgeRange } from "@/lib/age-range";
+import { ACCOUNT_PAUSED, isTooYoung, parseAgeRange, shouldAskAgeRange } from "@/lib/age-range";
 
-type User = { id: string; ageRangeLow: number | null; ageRangeHigh: number | null; ageRangeAt: Date | null };
+type User = { id: string; agePaused: boolean; ageCheckedAt: Date | null };
 const fake = vi.hoisted(() => ({ user: null as unknown, saved: [] as unknown[] }));
 
 vi.mock("next/headers", () => ({
@@ -44,16 +44,11 @@ const gmailFinish = await import("@/app/api/email/oauth/native-finish/route");
 const { saveAgeRangeAction } = await import("@/app/paused/actions");
 
 const NOW = new Date("2027-01-15T12:00:00Z");
-const user = (low: number | null, high: number | null, at: Date | null = NOW): User => ({
-  id: "u1",
-  ageRangeLow: low,
-  ageRangeHigh: high,
-  ageRangeAt: at,
-});
+const user = (agePaused: boolean, ageCheckedAt: Date | null = NOW): User => ({ id: "u1", agePaused, ageCheckedAt });
 
 beforeEach(() => {
   vi.stubEnv("AUTH_SECRET", "test");
-  fake.user = user(null, null, null);
+  fake.user = user(false, null);
   fake.saved = [];
 });
 
@@ -82,23 +77,22 @@ describe("parseAgeRange", () => {
   });
 });
 
-describe("isPaused", () => {
+describe("isTooYoung", () => {
   it("is only for a range entirely under 13", () => {
-    expect(isPaused(user(null, 13))).toBe(true);
-    expect(isPaused(user(null, 12))).toBe(true);
-    expect(isPaused(user(13, 16))).toBe(false);
-    expect(isPaused(user(null, 16))).toBe(false);
-    expect(isPaused(user(18, null))).toBe(false);
-    expect(isPaused(user(null, null, null))).toBe(false);
+    expect(isTooYoung({ low: null, high: 13 })).toBe(true);
+    expect(isTooYoung({ low: null, high: 12 })).toBe(true);
+    expect(isTooYoung({ low: 13, high: 16 })).toBe(false);
+    expect(isTooYoung({ low: null, high: 16 })).toBe(false);
+    expect(isTooYoung({ low: 18, high: null })).toBe(false);
   });
 });
 
 describe("shouldAskAgeRange", () => {
   it("asks when it isn't known, and again after a year", () => {
-    expect(shouldAskAgeRange(user(null, null, null), NOW)).toBe(true);
-    expect(shouldAskAgeRange(user(16, 18, new Date("2026-06-01")), NOW)).toBe(false);
-    expect(shouldAskAgeRange(user(16, 18, new Date("2026-01-01")), NOW)).toBe(true);
-    expect(shouldAskAgeRange(user(null, 13, new Date("2020-01-01")), NOW)).toBe(false);
+    expect(shouldAskAgeRange(user(false, null), NOW)).toBe(true);
+    expect(shouldAskAgeRange(user(false, new Date("2026-06-01")), NOW)).toBe(false);
+    expect(shouldAskAgeRange(user(false, new Date("2026-01-01")), NOW)).toBe(true);
+    expect(shouldAskAgeRange(user(true, new Date("2020-01-01")), NOW)).toBe(false);
   });
 });
 
@@ -108,14 +102,14 @@ describe("a paused account", () => {
   const feed = () => calendar.GET(post(), { params: Promise.resolve({ token: "x" }) });
 
   it("is sent to /paused, even from pages an ended trial can open", async () => {
-    fake.user = user(null, 13);
+    fake.user = user(true);
     await expect(requireUser()).rejects.toThrow("redirect /paused");
     await expect(requireUser({ allowWithoutAccess: true })).rejects.toThrow("redirect /paused");
     await expect(requireUser({ allowPaused: true })).resolves.toMatchObject({ id: "u1" });
   });
 
   it("gets nothing through uploads, Gmail, the extension, the calendar link or connected apps", async () => {
-    fake.user = user(null, 13);
+    fake.user = user(true);
     for (const route of [audioUpload, fileUpload, gmailLink, gmailFinish]) {
       const response = await route.POST(post());
       expect(response.status).toBe(403);
@@ -126,8 +120,8 @@ describe("a paused account", () => {
     expect(await runTool("u1", "get_profile", {})).toMatchObject({ isError: true, content: [{ text: ACCOUNT_PAUSED }] });
   });
 
-  it("isn't what an unknown or older range gets", async () => {
-    for (const other of [user(null, null, null), user(13, 16), user(18, null)]) {
+  it("isn't what an account that never answered, or is old enough, gets", async () => {
+    for (const other of [user(false, null), user(false)]) {
       fake.user = other;
       await expect(requireUser()).resolves.toMatchObject({ id: "u1" });
       expect(await authenticateExtension(extension())).toMatchObject({ ok: true });
@@ -137,13 +131,13 @@ describe("a paused account", () => {
 });
 
 describe("saveAgeRangeAction", () => {
-  it("saves a usable answer, and never over a pause", async () => {
+  it("saves the outcome and never the range, and never over a pause", async () => {
     await saveAgeRangeAction({ shared: true, lower: 16, upper: 18 });
+    await saveAgeRangeAction({ shared: true, upper: 13 });
+    const where = { id: "u1", agePaused: false };
     expect(fake.saved).toEqual([
-      {
-        where: { id: "u1", OR: [{ ageRangeHigh: null }, { ageRangeHigh: { gt: 13 } }] },
-        data: { ageRangeLow: 16, ageRangeHigh: 18, ageRangeAt: expect.any(Date) },
-      },
+      { where, data: { agePaused: false, ageCheckedAt: expect.any(Date) } },
+      { where, data: { agePaused: true, ageCheckedAt: expect.any(Date) } },
     ]);
   });
 

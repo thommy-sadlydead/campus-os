@@ -18,11 +18,10 @@ export interface AgeRange {
   high: number | null;
 }
 
-/** The range as User stores it, with when it was answered. */
-export interface StoredAgeRange {
-  ageRangeLow: number | null;
-  ageRangeHigh: number | null;
-  ageRangeAt: Date | null;
+/** What User keeps: when Apple answered and what it meant, never the range. */
+export interface AgeCheck {
+  ageCheckedAt: Date | null;
+  agePaused: boolean;
 }
 
 function age(value: unknown): number | null | undefined {
@@ -47,14 +46,18 @@ export function parseAgeRange(answer: unknown): AgeRange | null {
 }
 
 /** True only when the whole range is below 13. "Under 16" isn't enough to know. */
-export function isPaused(user: Pick<StoredAgeRange, "ageRangeHigh">): boolean {
-  return user.ageRangeHigh !== null && user.ageRangeHigh <= MINIMUM_AGE;
+export function isTooYoung(range: AgeRange): boolean {
+  return range.high !== null && range.high <= MINIMUM_AGE;
+}
+
+export function isPaused(user: Pick<AgeCheck, "agePaused">): boolean {
+  return user.agePaused;
 }
 
 /** Whether the app should ask Apple (which decides whether anything is shown). */
-export function shouldAskAgeRange(user: StoredAgeRange, now: Date): boolean {
+export function shouldAskAgeRange(user: AgeCheck, now: Date): boolean {
   if (isPaused(user)) return false;
-  return !user.ageRangeAt || now.getTime() - user.ageRangeAt.getTime() > ASK_AGAIN_MS;
+  return !user.ageCheckedAt || now.getTime() - user.ageCheckedAt.getTime() > ASK_AGAIN_MS;
 }
 
 /** For the places that answer with text instead of a page: uploads, the extension, connected apps. */
