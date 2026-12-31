@@ -126,6 +126,15 @@ export async function setClassHiddenAction(classId: string, hidden: boolean): Pr
   return undefined;
 }
 
+/** Today's "Hide them" for classes Canvas says are finished. Only the student's own Canvas classes. */
+export async function hideClassesAction(classIds: string[]): Promise<{ error: string } | undefined> {
+  const user = await requireUser();
+  const ids = Array.isArray(classIds) ? classIds.slice(0, 100).map(String) : [];
+  const { count } = await prisma.class.updateMany({ where: { id: { in: ids }, userId: user.id, lmsProvider: "canvas" }, data: { archived: true } });
+  revalidatePath("/", "layout");
+  return count > 0 ? undefined : { error: "Those classes aren't here anymore." };
+}
+
 // ---------------------------------------------------------------------------
 // Notes — sections and notes. No forced structure: sections are created,
 // renamed, deleted, and reordered freely; notes live in exactly one

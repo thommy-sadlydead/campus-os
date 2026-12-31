@@ -13,13 +13,13 @@ import {
   unreadableMessage,
   UnreadableCredentialsError,
 } from "@/lib/lms/connections";
-import { analyzeFeeds, type FeedCourseSettings } from "@/lib/lms/feed-courses";
-import { FeedError, loadFeeds, MAX_FEEDS, previewCourses, type FeedCoursePreview, type FeedCredentials } from "@/lib/lms/feed-sync";
+import { mergeCourseChoices, type FeedCourseSettings } from "@/lib/lms/feed-courses";
+import { analyzeFeedsForUser, FeedError, loadFeeds, MAX_FEEDS, previewCourses, type FeedCoursePreview, type FeedCredentials } from "@/lib/lms/feed-sync";
 import { isFeedProvider, LMS_PROVIDER_INFO, type FeedProvider } from "@/lib/lms/providers";
 import { summarizeReport } from "@/lib/lms/report";
 import { normalizeFeedUrl, SafeFetchError } from "@/lib/lms/safe-fetch";
 
-// Brightspace and Blackboard connect through the student's calendar feed:
+// Brightspace, Blackboard and Canvas connect through the student's calendar feed:
 // paste the link, see the classes it found (rename or leave any out), then
 // connect. Every export here is a public endpoint: the provider, links and
 // choices are all checked, never trusted.
@@ -48,7 +48,7 @@ function cleanUrls(urls: unknown): string[] | string {
   return cleaned as string[];
 }
 
-/** Only known course keys, short names, and a skip flag. */
+/** Only known course keys, short names, and a skip flag. An included course with no new name keeps an empty choice. */
 function cleanChoices(choices: unknown): CourseChoices {
   const result: CourseChoices = {};
   if (!choices || typeof choices !== "object") return result;
@@ -58,9 +58,24 @@ function cleanChoices(choices: unknown): CourseChoices {
     const entry: { name?: string; skip?: boolean } = {};
     if (typeof name === "string" && name.trim()) entry.name = name.trim().slice(0, 120);
     if (skip === true) entry.skip = true;
-    if (entry.name || entry.skip) result[key] = entry;
+    result[key] = entry;
   }
   return result;
+}
+
+/**
+ * Hides the classes left unticked and brings back the ticked ones. Only
+ * courses that were in the preview: a hidden class the calendar no longer
+ * lists (last term's) wasn't there to tick, so it stays hidden.
+ */
+async function showChosenClasses(userId: string, provider: FeedProvider, choices: CourseChoices): Promise<void> {
+  const set = (archived: boolean) =>
+    prisma.class.updateMany({
+      where: { userId, lmsProvider: provider, archived: !archived, lmsCourseId: { in: Object.keys(choices).filter((key) => Boolean(choices[key].skip) === archived) } },
+      data: { archived },
+    });
+  await set(true);
+  await set(false);
 }
 
 function describe(err: unknown): string {
@@ -69,15 +84,16 @@ function describe(err: unknown): string {
   return "Couldn't read that calendar. Check the link and try again.";
 }
 
-async function preview(provider: FeedProvider, urls: string[], timeZone: string): Promise<FeedPreviewResult> {
+async function preview(userId: string, provider: FeedProvider, urls: string[], timeZone: string): Promise<FeedPreviewResult> {
   const loaded = await loadFeeds(urls, timeZone);
-  const analysis = analyzeFeeds(provider, loaded.feeds);
+  const analysis = await analyzeFeedsForUser(prisma, userId, provider, loaded.feeds);
   if (analysis.items.length === 0) {
     return {
       error: `That calendar doesn't have any due dates in it yet. Check that it's your ${LMS_PROVIDER_INFO[provider].name} calendar for all your courses.`,
     };
   }
-  return { courses: previewCourses(analysis), problems: loaded.problems, ignored: analysis.ignored };
+  const classes = await prisma.class.findMany({ where: { userId, lmsProvider: provider }, select: { lmsCourseId: true, archived: true } });
+  return { courses: previewCourses(analysis, new Date(), classes), problems: loaded.problems, ignored: analysis.ignored };
 }
 
 /** Step one: read the links and show what's in them. Nothing is saved. */
@@ -90,7 +106,7 @@ export async function previewFeedAction(provider: string, urls: unknown): Promis
     return { error: "That's a lot of tries in a short time. Wait a bit and try again." };
   }
   try {
-    return await preview(provider, cleaned, user.timezone);
+    return await preview(user.id, provider, cleaned, user.timezone);
   } catch (err) {
     return { error: describe(err) };
   }
@@ -105,6 +121,10 @@ export async function connectFeedAction(provider: string, urls: unknown, choices
   if (!(await consumeRateLimit(`lms-connect:${user.id}`, RATE_LIMITS.lmsConnect))) {
     return { error: "That's a lot of tries in a short time. Wait a bit and try again." };
   }
+  // One Canvas connection at a time: the token brings in more, so the link never replaces it silently.
+  if (provider === "canvas" && (await prisma.canvasAccount.count({ where: { userId: user.id } })) > 0) {
+    return { error: "Canvas is already connected with an access token. Disconnect it first to use your calendar link." };
+  }
   try {
     await loadFeeds(cleaned, user.timezone);
   } catch (err) {
@@ -112,8 +132,13 @@ export async function connectFeedAction(provider: string, urls: unknown, choices
   }
 
   const credentials: FeedCredentials = { feedUrls: cleaned };
-  const settings: FeedCourseSettings = { courses: cleanChoices(choices) };
-  await saveLmsConnection(user.id, provider, { baseUrl: new URL(cleaned[0]).origin, credentials, settings });
+  const made = cleanChoices(choices);
+  await saveLmsConnection(user.id, provider, {
+    baseUrl: new URL(cleaned[0]).origin,
+    credentials,
+    settings: mergeCourseChoices({ courses: {} }, made),
+  });
+  await showChosenClasses(user.id, provider, made);
   await runLmsSync(user.id, provider, user.timezone);
   // The navigation names the connected LMS, so every page changes.
   revalidatePath("/", "layout");
@@ -129,7 +154,7 @@ export async function previewSavedFeedAction(provider: string): Promise<FeedPrev
   if (!(await consumeRateLimit(`lms-sync:${user.id}`, RATE_LIMITS.lmsSync))) return { error: SYNC_LIMIT_MESSAGE };
   try {
     const { feedUrls } = readCredentials<FeedCredentials>(connection.credentialsEnc);
-    const result = await preview(provider, feedUrls, user.timezone);
+    const result = await preview(user.id, provider, feedUrls, user.timezone);
     return { ...result, choices: readSettings<FeedCourseSettings>(connection.settings, { courses: {} }).courses };
   } catch (err) {
     if (err instanceof UnreadableCredentialsError) return { error: unreadableMessage(provider) };
@@ -148,20 +173,10 @@ export async function saveFeedCoursesAction(provider: string, choices: unknown):
   const connection = await getLmsConnection(user.id, provider);
   if (!connection) return { error: `${LMS_PROVIDER_INFO[provider].name} isn't connected.` };
   if (!(await consumeRateLimit(`lms-sync:${user.id}`, RATE_LIMITS.lmsSync))) return { error: SYNC_LIMIT_MESSAGE };
-  const courses = cleanChoices(choices);
-  await prisma.lmsConnection.update({
-    where: { id: connection.id },
-    data: { settings: JSON.stringify({ courses } satisfies FeedCourseSettings) },
-  });
-  const skipped = Object.keys(courses).filter((key) => courses[key].skip);
-  await prisma.class.updateMany({
-    where: { userId: user.id, lmsProvider: provider, lmsCourseId: { in: skipped } },
-    data: { archived: true },
-  });
-  await prisma.class.updateMany({
-    where: { userId: user.id, lmsProvider: provider, archived: true, lmsCourseId: { notIn: skipped } },
-    data: { archived: false },
-  });
+  const made = cleanChoices(choices);
+  const settings = mergeCourseChoices(readSettings<FeedCourseSettings>(connection.settings, { courses: {} }), made);
+  await prisma.lmsConnection.update({ where: { id: connection.id }, data: { settings: JSON.stringify(settings) } });
+  await showChosenClasses(user.id, provider, made);
   const report = await runLmsSync(user.id, provider, user.timezone);
   revalidatePath("/", "layout");
   return report.error ? { error: report.error } : { message: summarizeReport(report) };

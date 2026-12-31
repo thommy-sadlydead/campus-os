@@ -6,6 +6,8 @@ import { ConnectCanvasForm } from "@/components/connect/ConnectCanvasForm";
 import { SyncButton } from "@/components/connect/SyncButton";
 import { MaterialSyncPanel } from "@/components/connect/MaterialSyncPanel";
 import { ConnectSteps, Ui } from "@/components/connect/ConnectSteps";
+import { CalendarLinkOption } from "@/components/connect/CalendarLinkOption";
+import { CanvasFeedConnected } from "@/components/connect/CanvasFeedConnected";
 import { ConnectVideo } from "@/components/connect/ConnectVideo";
 import { SyncReportCard } from "@/components/connect/SyncReportCard";
 import {
@@ -16,6 +18,7 @@ import {
 } from "@/app/connect/canvas/actions";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { CardHeader } from "@/components/ui/CardHeader";
+import { getLmsConnection } from "@/lib/lms/connections";
 import { needsNewToken, parseReport } from "@/lib/lms/report";
 import { AlertIcon, ExternalIcon, LayersIcon, LockIcon } from "@/components/icons";
 import { BackToConnect } from "@/components/connect/BackToConnect";
@@ -55,11 +58,56 @@ function NewTokenSteps({ baseUrl }: { baseUrl: string }) {
   );
 }
 
+const CALENDAR_STEPS = [
+  <>Open Canvas in your web browser (not the app) and go to <Ui>Calendar</Ui>.</>,
+  <>
+    Click <Ui>Calendar Feed</Ui>, near the bottom of the page.
+  </>,
+  <>Copy the whole link and paste it here.</>,
+];
+
+/** The access token form and how to get one: two cards, or plain inside a card that's already there. */
+function TokenSetup({ card = "card card-pad" }: { card?: string }) {
+  return (
+    <div className="grid gap-6 md:grid-cols-2">
+      <div className={card}>
+        <CardHeader icon={<LayersIcon className="h-[18px] w-[18px]" />} title="Your Canvas" />
+        <ConnectCanvasForm />
+      </div>
+
+      <div className={card}>
+        <CardHeader title="Get an access token" />
+        <ConnectVideo lms="canvas" lmsName="Canvas" />
+        <ConnectSteps
+          steps={[
+            <>Open Canvas in your web browser and go to Account → Settings.</>,
+            <>
+              Scroll to <Ui>Approved Integrations</Ui> and click <Ui>+ New Access Token</Ui>.
+            </>,
+            <>
+              Give it a purpose like &quot;Campus OS&quot;, pick an expiration date and time (Canvas allows up to 30
+              days for students), and click <Ui>Generate Token</Ui>.
+            </>,
+            <>Copy it now — Canvas only shows it once.</>,
+          ]}
+        />
+        <p className="mt-5 border-t border-border-soft pt-4 text-xs leading-relaxed text-ink-faint">
+          Your token is encrypted before it&apos;s stored and is only used to read your courses. When it expires,
+          this page asks for a new one: paste it in and your classes stay as they are. You can also delete the
+          token in Canvas under Approved Integrations.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default async function CanvasPage() {
   const user = await requireUser();
   const account = await prisma.canvasAccount.findUnique({ where: { userId: user.id } });
 
   if (!account) {
+    const feed = await getLmsConnection(user.id, "canvas");
+    if (feed) return <CanvasFeedConnected user={user} connection={feed} tokenCard={<div className="mt-5"><TokenSetup card="" /></div>} />;
     return (
       <AppShell active="/connect" userName={user.name ?? user.email}>
         <BackToConnect />
@@ -68,34 +116,15 @@ export default async function CanvasPage() {
           description="Brings in your courses, assignments with their directions, due dates, what you've turned in, exams, and course files. Campus OS only reads from Canvas; it can't submit, change or delete anything there."
         />
 
-        <div className="grid gap-6 md:grid-cols-2">
-          <div className="card card-pad">
-            <CardHeader icon={<LayersIcon className="h-[18px] w-[18px]" />} title="Your Canvas" />
-            <ConnectCanvasForm />
-          </div>
-
-          <div className="card card-pad">
-            <CardHeader title="Get an access token" />
-            <ConnectVideo lms="canvas" lmsName="Canvas" />
-            <ConnectSteps
-              steps={[
-                <>Open Canvas in your web browser and go to Account → Settings.</>,
-                <>
-                  Scroll to <Ui>Approved Integrations</Ui> and click <Ui>+ New Access Token</Ui>.
-                </>,
-                <>
-                  Give it a purpose like &quot;Campus OS&quot;, pick an expiration date and time (Canvas allows up to 30
-                  days for students), and click <Ui>Generate Token</Ui>.
-                </>,
-                <>Copy it now — Canvas only shows it once.</>,
-              ]}
-            />
-            <p className="mt-5 border-t border-border-soft pt-4 text-xs leading-relaxed text-ink-faint">
-              Your token is encrypted before it&apos;s stored and is only used to read your courses. When it expires,
-              this page asks for a new one: paste it in and your classes stay as they are. You can also delete the
-              token in Canvas under Approved Integrations.
-            </p>
-          </div>
+        <div className="flex flex-col gap-6">
+          <TokenSetup />
+          <CalendarLinkOption
+            provider="canvas"
+            providerName="Canvas"
+            title="Can't make an access token? Use your calendar link"
+            description="Some schools don't let students make one. Your calendar link brings in your classes, due dates, directions and exams, but not grades, what you've turned in or course files."
+            steps={CALENDAR_STEPS}
+          />
         </div>
       </AppShell>
     );
@@ -147,6 +176,9 @@ export default async function CanvasPage() {
           />
           <NewTokenSteps baseUrl={account.baseUrl} />
           <RenewCanvasTokenForm />
+          <p className="mt-4 text-xs leading-relaxed text-ink-faint">
+            Can&apos;t make a new one? Disconnect above, then connect with your calendar link. Your classes stay as they are.
+          </p>
         </div>
       ) : (
         <SyncReportCard report={report} lmsName="Canvas" tz={user.timezone} />

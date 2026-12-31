@@ -140,6 +140,9 @@ as out of scope.
   "Hide this class" at the end of Overview puts a finished class away (Today,
   Schedule, Classes, and new files from the LMS) without deleting anything;
   "Hidden classes" at the bottom of `/classes` brings it back.
+  When a Canvas sync finds a class gone from the course list and Canvas says
+  it's completed, Today asks once whether to hide it ("Keep them" is
+  remembered in a cookie, so per device).
 - **Flexible Notes system**: create/rename/delete/reorder sections and
   notes yourself (no forced structure), pin important notes, search across
   a class's notes. Available from each class page and from the top-level

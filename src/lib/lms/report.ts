@@ -26,6 +26,8 @@ export interface SyncReport {
   reopened: { className: string; name: string }[];
   /** New deadlines that came in checked off: already past, and the LMS doesn't say what was turned in. */
   checkedOff?: number;
+  /** Canvas course ids of classes still showing here that Canvas says are finished; Today asks about hiding them. */
+  finished?: string[];
   /** Set when the whole sync failed; the rest is then empty. */
   error?: string;
   /** The LMS refused the stored token or key (expired or deleted): the student has to paste a new one. */
@@ -78,6 +80,7 @@ export function parseReport(json: string | null | undefined): SyncReport | null 
       skipped: Array.isArray(value.skipped) ? value.skipped : [],
       reopened: Array.isArray(value.reopened) ? value.reopened : [],
       ...(typeof value.checkedOff === "number" && value.checkedOff > 0 ? { checkedOff: value.checkedOff } : {}),
+      ...(Array.isArray(value.finished) ? { finished: value.finished.filter((id): id is string => typeof id === "string") } : {}),
       ...(typeof value.error === "string" ? { error: value.error } : {}),
       ...(value.needsNewToken === true ? { needsNewToken: true } : {}),
     };

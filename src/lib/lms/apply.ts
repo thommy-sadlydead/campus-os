@@ -37,7 +37,8 @@ export interface LmsAssignmentInput {
   /** Directions, as HTML or plain text. */
   description: string | null;
   dueAt: Date | null;
-  pointsPossible: number | null;
+  /** Undefined when this source doesn't say: what's stored is kept. */
+  pointsPossible: number | null | undefined;
   /** Its page in the LMS. */
   url: string | null;
   /** What the LMS says about the student's own submission; null when it doesn't say. */
@@ -93,9 +94,12 @@ function sameTime(a: Date | null, b: Date | null): boolean {
 /**
  * The date to store. It only moves when the LMS's own date did, so an LMS
  * that keeps repeating the old date doesn't undo one approved from an email.
+ * Compared to the minute: Canvas says 11:59:59 PM with a token and 11:59:00
+ * in its calendar link, and moving from one to the other isn't a new date.
  */
 function nextDate(current: Date | null, lmsBefore: Date | null, lmsNow: Date | null): Date | null {
-  return sameTime(lmsBefore, lmsNow) ? current : lmsNow;
+  const minute = (d: Date | null) => (d ? Math.floor(d.getTime() / 60_000) : null);
+  return minute(lmsBefore) === minute(lmsNow) ? current : lmsNow;
 }
 
 /** Later entries with the same id are dropped (a calendar feed can list one event twice). */
@@ -251,13 +255,13 @@ async function applyAssignments(
             description: input.description,
             dueAt,
             lmsDueAt: input.dueAt,
-            pointsPossible: input.pointsPossible,
+            pointsPossible: input.pointsPossible ?? null,
             status: decision.status,
             // A heuristic estimate so the dashboard is useful immediately;
             // the AI breakdown (or the student) can refine it later.
             estimatedMinutes: heuristicEstimateMinutes({
               name: input.name,
-              pointsPossible: input.pointsPossible,
+              pointsPossible: input.pointsPossible ?? null,
               description: input.description,
             }),
           },
@@ -275,7 +279,7 @@ async function applyAssignments(
     if (existing.description !== input.description) data.description = input.description;
     if (!sameTime(existing.dueAt, dueAt)) data.dueAt = dueAt;
     if (!sameTime(existing.lmsDueAt, input.dueAt)) data.lmsDueAt = input.dueAt;
-    if (existing.pointsPossible !== input.pointsPossible) data.pointsPossible = input.pointsPossible;
+    if (input.pointsPossible !== undefined && existing.pointsPossible !== input.pointsPossible) data.pointsPossible = input.pointsPossible;
     if (input.url && existing.lmsUrl !== input.url) data.lmsUrl = input.url;
     if (existing.status !== decision.status) data.status = decision.status;
     if (existing.lmsSubmission !== decision.lmsSubmission) data.lmsSubmission = decision.lmsSubmission;

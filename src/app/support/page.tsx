@@ -57,7 +57,8 @@ export default function SupportPage() {
           <p>
             Canvas and Schoology bring in your assignments and their directions, whether you&apos;ve turned work in, and
             course files. Brightspace and Blackboard connect through your calendar feed, which has due dates and exams
-            but not directions, submissions or files.
+            but not directions, submissions or files. If your school doesn&apos;t let you make a Canvas access token,
+            Canvas can connect with your calendar link too: due dates, directions and exams, without submissions or files.
           </p>
         </Section>
 

@@ -1,10 +1,11 @@
-// Brightspace and Blackboard sync, through the student's calendar feed:
+// Brightspace, Blackboard and Canvas sync, through the student's calendar feed:
 // fetch each feed link, read it (ics.ts), sort its items into courses
 // (feed-courses.ts), apply the student's choices from the preview, and write
 // it all with applyLmsCourses like every other LMS.
 //
-// A feed has due dates and exams, not directions, submissions or files,
-// so those parts of Campus OS are filled in by the student here.
+// A feed has due dates and exams, not submissions or files (and only
+// Canvas's has directions), so those parts of Campus OS are filled in by the
+// student here.
 
 import type { PrismaClient } from "@prisma/client";
 import { applyLmsCourses, type LmsCourseInput } from "@/lib/lms/apply";
@@ -84,6 +85,8 @@ export interface FeedCoursePreview {
    * it out unless the student ticks it.
    */
   ended: boolean;
+  /** Whether the student already has this class, and if so whether it's hidden. */
+  stored: "shown" | "hidden" | null;
 }
 
 /** The items of each course, by its key. */
@@ -96,7 +99,12 @@ function itemsByCourse(analysis: FeedAnalysis): Map<string, FeedItem[]> {
 
 const ENDED_AFTER_DAYS = 30;
 
-export function previewCourses(analysis: FeedAnalysis, now: Date = new Date()): FeedCoursePreview[] {
+export function previewCourses(
+  analysis: FeedAnalysis,
+  now: Date = new Date(),
+  classes: { lmsCourseId: string | null; archived: boolean }[] = []
+): FeedCoursePreview[] {
+  const stored = new Map(classes.map((c) => [c.lmsCourseId, c.archived ? ("hidden" as const) : ("shown" as const)]));
   const endedBefore = now.getTime() - ENDED_AFTER_DAYS * 24 * 60 * 60 * 1000;
   const byCourse = itemsByCourse(analysis);
   return analysis.courses.map((course) => {
@@ -109,8 +117,27 @@ export function previewCourses(analysis: FeedAnalysis, now: Date = new Date()): 
       exams: items.filter((i) => i.kind === "exam" || i.isExam).length,
       samples: items.slice(0, 3).map((i) => i.title),
       ended: Number.isFinite(latest) && latest < endedBefore,
+      stored: stored.get(course.key) ?? null,
     };
   });
+}
+
+/**
+ * A Canvas feed only has a course's code, while an access token brought in
+ * its name. A class that's already here keeps the name it has, in the
+ * preview too, so switching to the calendar link doesn't rename it.
+ */
+export function withStoredNames(analysis: FeedAnalysis, stored: { lmsCourseId: string | null; name: string }[]): FeedAnalysis {
+  const names = new Map(stored.map((c) => [c.lmsCourseId, c.name]));
+  return { ...analysis, courses: analysis.courses.map((c) => ({ ...c, name: names.get(c.key) ?? c.name })) };
+}
+
+/** What's in the feeds, by course, as this student's preview and sync show it. */
+export async function analyzeFeedsForUser(prisma: PrismaClient, userId: string, provider: FeedProvider, feeds: FeedInput[]): Promise<FeedAnalysis> {
+  const analysis = analyzeFeeds(provider, feeds);
+  if (provider !== "canvas") return analysis;
+  const stored = await prisma.class.findMany({ where: { userId, lmsProvider: provider }, select: { lmsCourseId: true, name: true } });
+  return withStoredNames(analysis, stored);
 }
 
 /** The analysis as the courses to write: renamed and skipped as the student chose. New courses come in under their own name. */
@@ -125,7 +152,7 @@ export function feedCourseInputs(provider: FeedProvider, analysis: FeedAnalysis,
       id: course.key,
       name: choice?.name?.trim() || course.name,
       nameIsFinal: Boolean(choice?.name?.trim()),
-      code: "",
+      code: course.code ?? "",
       assignments: items
         .filter((i) => i.kind === "assignment")
         .map((i) => ({
@@ -133,7 +160,8 @@ export function feedCourseInputs(provider: FeedProvider, analysis: FeedAnalysis,
           name: i.title,
           description: i.description,
           dueAt: i.at,
-          pointsPossible: null,
+          // Canvas's feed doesn't say; an access token may have brought them in before.
+          pointsPossible: provider === "canvas" ? undefined : null,
           url: lmsLink(i.url, provider)?.url ?? null,
           submission: null,
           tracksSubmissions: false,
@@ -162,7 +190,7 @@ export async function syncFeedForUser(
   for (const problem of loaded.problems) {
     report.skipped.push({ name: `Calendar link ${problem.index + 1}`, reason: problem.message });
   }
-  const analysis = analyzeFeeds(provider, loaded.feeds);
+  const analysis = await analyzeFeedsForUser(prisma, userId, provider, loaded.feeds);
   const applied = await applyLmsCourses(prisma, userId, provider, feedCourseInputs(provider, analysis, settings), now);
   report.classes = applied.classes;
   report.reopened = applied.reopened;

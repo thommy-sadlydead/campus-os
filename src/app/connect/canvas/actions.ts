@@ -84,11 +84,15 @@ export async function connectCanvasAction(
     return { error: describeCanvasConnectError(err), baseUrl };
   }
 
-  await prisma.canvasAccount.upsert({
-    where: { userId: user.id },
-    update: { baseUrl, accessTokenEnc: encryptSecret(token) },
-    create: { userId: user.id, baseUrl, accessTokenEnc: encryptSecret(token) },
-  });
+  // The token brings in more than a calendar link, so it takes over from one.
+  await prisma.$transaction([
+    prisma.canvasAccount.upsert({
+      where: { userId: user.id },
+      update: { baseUrl, accessTokenEnc: encryptSecret(token) },
+      create: { userId: user.id, baseUrl, accessTokenEnc: encryptSecret(token) },
+    }),
+    prisma.lmsConnection.deleteMany({ where: { userId: user.id, provider: "canvas" } }),
+  ]);
 
   // Kick off the first sync immediately so "Connect" already leaves real
   // data behind, rather than requiring a separate "Sync now" click right

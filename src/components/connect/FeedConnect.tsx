@@ -15,6 +15,12 @@ import { PlusIcon, XIcon } from "@/components/icons";
 
 const MAX_LINKS = 12;
 
+const PLACEHOLDERS: Record<FeedProvider, string> = {
+  canvas: "https://…/feeds/calendars/user_….ics",
+  brightspace: "https://…/d2l/le/calendar/feed/…",
+  blackboard: "https://…/calendarFeed/…/learn.ics",
+};
+
 interface Row {
   key: string;
   /** The name the calendar gave it; only a different name is saved as the student's choice. */
@@ -25,6 +31,7 @@ interface Row {
   exams: number;
   samples: string[];
   ended: boolean;
+  hidden: boolean;
 }
 
 function rowsFrom(result: FeedPreviewResult): Row[] {
@@ -34,13 +41,15 @@ function rowsFrom(result: FeedPreviewResult): Row[] {
       key: course.key,
       detected: course.name,
       name: choice?.name ?? course.name,
-      // A course with nothing due lately is probably from a past term: left
-      // out unless the student ticks it (or already chose to keep it).
-      include: choice ? !choice.skip : !course.ended,
+      // A class that's already here is ticked unless it's hidden. A new one
+      // with nothing due lately is probably from a past term: left out
+      // unless the student ticks it.
+      include: course.stored ? course.stored === "shown" : choice ? !choice.skip : !course.ended,
       assignments: course.assignments,
       exams: course.exams,
       samples: course.samples,
       ended: course.ended,
+      hidden: course.stored === "hidden",
     };
   });
 }
@@ -59,7 +68,7 @@ function plural(count: number, word: string): string {
 }
 
 /**
- * Connecting Brightspace or Blackboard: paste the calendar link (or one
+ * Connecting Brightspace, Blackboard or Canvas by calendar: paste the calendar link (or one
  * per course), see the classes it holds, rename or leave any out, then
  * connect. With mode "edit" it starts from the saved links instead, for
  * changing those choices later.
@@ -183,7 +192,7 @@ export function FeedConnect({
               spellCheck={false}
               autoComplete="off"
               aria-label={i === 0 ? undefined : `Calendar link ${i + 1}`}
-              placeholder={provider === "brightspace" ? "https://…/d2l/le/calendar/feed/…" : "https://…/calendarFeed/…/learn.ics"}
+              placeholder={PLACEHOLDERS[provider]}
               value={url}
               onChange={(e) => setUrls((prev) => prev.map((u, j) => (j === i ? e.target.value : u)))}
               className="field"
@@ -255,7 +264,8 @@ export function FeedConnect({
               <p className="mt-1 text-xs text-ink-faint">
                 {plural(r.assignments, "due date")}
                 {r.exams > 0 && ` · ${plural(r.exams, "exam")}`}
-                {r.ended && " · nothing due in the last month, so it looks finished"}
+                {r.hidden && " · hidden now, tick it to bring it back"}
+                {r.ended && !r.hidden && " · nothing due in the last month, so it looks finished"}
               </p>
               {r.samples.length > 0 && <p className="mt-0.5 truncate text-xs text-ink-faint">Like {r.samples.join(", ")}</p>}
             </div>
