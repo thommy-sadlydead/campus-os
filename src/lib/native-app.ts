@@ -95,10 +95,22 @@ interface HapticsPlugin {
   impact(options: { style: "light" | "medium" | "heavy" }): Promise<void>;
 }
 
+/**
+ * Apple's age range for the person using this iPhone or iPad
+ * (ios/App/App/AgeRangePlugin.swift; not in any released app build yet).
+ * `ageRange` is false where the law doesn't ask for it, on older systems and
+ * on the Mac. `shared: false` means they said no.
+ */
+interface AgeRangePlugin {
+  requirements(): Promise<{ supported: boolean; ageRange: boolean; parentConsent: boolean }>;
+  requestRange(): Promise<{ shared: boolean; lower?: number; upper?: number }>;
+}
+
 export const SharedInbox = registerPlugin<SharedInboxPlugin>("SharedInbox");
 export const NativeRecorder = registerPlugin<NativeRecorderPlugin>("NativeRecorder");
 export const AuthSession = registerPlugin<AuthSessionPlugin>("AuthSession");
 export const NativeStore = registerPlugin<NativeStorePlugin>("NativeStore");
+export const AgeRangeNative = registerPlugin<AgeRangePlugin>("AgeRange");
 const NativeHaptics = registerPlugin<HapticsPlugin>("Haptics");
 
 /**
@@ -116,7 +128,7 @@ export function haptic(style: "light" | "medium" | "heavy" = "light"): void {
 }
 
 /** True in an app build that has this native plugin (an older build might not). */
-export function hasNativePlugin(name: "SharedInbox" | "NativeRecorder" | "AuthSession" | "NativeStore"): boolean {
+export function hasNativePlugin(name: "SharedInbox" | "NativeRecorder" | "AuthSession" | "NativeStore" | "AgeRange"): boolean {
   return isNativeApp() && Capacitor.isPluginAvailable(name);
 }
 

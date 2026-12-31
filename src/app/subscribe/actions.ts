@@ -73,7 +73,7 @@ export async function startCheckoutAction(plan: Plan): Promise<BillingActionResu
 
 /** Website only: Stripe's page for changing plan, payment method or canceling. */
 export async function openBillingPortalAction(): Promise<BillingActionResult> {
-  const user = await requireUser({ allowWithoutAccess: true });
+  const user = await requireUser({ allowWithoutAccess: true, allowPaused: true });
   if (!user.stripeCustomerId || !stripeConfigured()) return { error: "There's no website subscription to manage." };
   let url: string;
   try {

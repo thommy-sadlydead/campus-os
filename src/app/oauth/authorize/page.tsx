@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { isPaused } from "@/lib/age-range";
 import { AuthCard } from "@/components/ui/AuthCard";
 import { CheckIcon } from "@/components/icons";
 import { clientOwner } from "@/lib/oauth/oauth";
@@ -40,6 +41,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
 
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/oauth/authorize?${query}`)}`);
+  if (isPaused(user)) redirect("/paused");
 
   const appName = req.client.clientName;
   // The host the request comes from, beside the name (the name is the app's own claim).

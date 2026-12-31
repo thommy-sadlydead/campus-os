@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { destroySession, getCurrentUser } from "@/lib/auth";
+import { isPaused } from "@/lib/age-range";
 import { createAuthorization } from "@/lib/oauth/oauth-server";
 import { authorizationResponseUrl } from "@/lib/oauth/oauth";
 import { resolveAuthorizeRequest } from "./request";
@@ -18,6 +19,7 @@ export async function approveAuthorizationAction(formData: FormData): Promise<vo
   const query = queryFrom(formData);
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/oauth/authorize?${query}`)}`);
+  if (isPaused(user)) redirect("/paused");
   const req = await resolveAuthorizeRequest(query);
   if (req.kind === "redirect") redirect(req.url);
   if (req.kind === "fatal") redirect(`/oauth/authorize?${query}`);

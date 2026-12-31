@@ -1,6 +1,8 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { getAccess, paymentsEnabled } from "@/lib/billing-server";
+import { ACCOUNT_PAUSED } from "@/lib/age-range";
+import { isAccountPaused } from "@/lib/age-range-server";
 import { consumeRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { assignmentStatusLabel } from "@/lib/assignment-status";
 import { classMaterialTypeLabel } from "@/lib/lecture-notes";
@@ -338,6 +340,7 @@ export async function runTool(userId: string, name: string, args: unknown): Prom
   if (!(await consumeRateLimit(`mcp:${userId}`, RATE_LIMITS.mcp))) {
     return toolError("This Campus OS account has made too many requests today. Try again tomorrow.");
   }
+  if (await isAccountPaused(userId)) return toolError(ACCOUNT_PAUSED);
   if (tool !== "get_profile" && paymentsEnabled() && (await getAccess(userId)).kind === "none") {
     return toolError(TRIAL_ENDED);
   }

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The transcription half of src/lib/lecture-pipeline.ts, with a pretend
 // database and a pretend AssemblyAI.
-type Row = { id: string; classId: string; status: string; audioUrl: string; assemblyaiId: string | null; errorMessage: string | null };
+type Row = { id: string; classId: string; status: string; audioUrl: string; assemblyaiId: string | null; errorMessage: string | null; transcriptText?: string };
 type Params = { audio_url: string; audio_end_at?: number };
 
 const fake = vi.hoisted(() => ({
@@ -10,13 +10,16 @@ const fake = vi.hoisted(() => ({
   submitted: [] as Params[],
   submit: (() => ({ id: "t" })) as (params: Params, n: number) => { id: string },
   transcript: {} as Record<string, unknown>,
+  ageRangeHigh: null as number | null,
+  deleted: [] as string[],
+  askedForNotes: 0,
 }));
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     lecture: {
-      findUnique: async () => ({ ...fake.row }),
+      findUnique: async () => ({ ...fake.row, class: { user: { ageRangeHigh: fake.ageRangeHigh } } }),
       update: async ({ data }: { data: Partial<Row> }) => Object.assign(fake.row, data),
       updateMany: async ({ where, data }: { where: Partial<Row>; data: Partial<Row> }) => {
         const matches = Object.entries(where).every(([key, value]) => fake.row[key as keyof Row] === value);
@@ -27,7 +30,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 vi.mock("@/lib/assemblyai", () => ({
-  deleteAssemblyAITranscripts: async () => {},
+  deleteAssemblyAITranscripts: async (ids: string[]) => void fake.deleted.push(...ids),
   getAssemblyAIClient: () => ({
     transcripts: {
       submit: async (params: Params) => {
@@ -37,6 +40,16 @@ vi.mock("@/lib/assemblyai", () => ({
       get: async () => fake.transcript,
     },
   }),
+}));
+
+// Where writing notes starts. With no key it stops there.
+vi.mock("@/lib/anthropic", () => ({
+  askClaudeForJson: async () => null,
+  requestText: async () => "",
+  getAnthropicClient: () => {
+    fake.askedForNotes++;
+    return null;
+  },
 }));
 
 const { advanceLecture, submitTranscription } = await import("@/lib/lecture-pipeline");
@@ -49,6 +62,9 @@ beforeEach(() => {
   fake.submitted = [];
   fake.submit = (_params, n) => ({ id: `t${n}` });
   fake.transcript = {};
+  fake.ageRangeHigh = null;
+  fake.deleted = [];
+  fake.askedForNotes = 0;
 });
 
 describe("submitTranscription", () => {
@@ -109,4 +125,34 @@ it("allows six new lectures a day", async () => {
   const { LECTURE_LIMIT_MESSAGE, RATE_LIMITS } = await import("@/lib/rate-limit");
   expect(RATE_LIMITS.lecture).toEqual({ limit: 6, windowMs: 86_400_000 });
   expect(LECTURE_LIMIT_MESSAGE).toContain("6 lectures");
+});
+
+describe("advanceLecture on a paused account", () => {
+  beforeEach(() => {
+    Object.assign(fake.row, { status: "TRANSCRIBING", assemblyaiId: "t1" });
+    fake.ageRangeHigh = 13;
+  });
+
+  it("saves a finished transcript, deletes AssemblyAI's copy and writes no notes", async () => {
+    fake.transcript = { status: "completed", text: "Hello class" };
+    await advanceLecture("l1");
+    expect(fake.row).toMatchObject({ status: "GENERATING_NOTES", transcriptText: "Hello class" });
+    expect(fake.deleted).toEqual(["t1"]);
+    await advanceLecture("l1");
+    expect(fake.askedForNotes).toBe(0);
+  });
+
+  it("writes the notes on any other account", async () => {
+    fake.ageRangeHigh = 16;
+    fake.transcript = { status: "completed", text: "Hello class" };
+    await advanceLecture("l1");
+    expect(fake.askedForNotes).toBe(1);
+  });
+
+  it("never sends the recording a second time", async () => {
+    fake.transcript = { status: "error", error: "Bad range", audio_end_at: FOUR_HOURS_MS };
+    await advanceLecture("l1");
+    expect(fake.submitted).toHaveLength(0);
+    expect(fake.row.status).toBe("FAILED");
+  });
 });
