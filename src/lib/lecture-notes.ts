@@ -15,8 +15,23 @@ export const ALLOWED_AUDIO_CONTENT_TYPES = ["audio/*"];
 // backstop against something absurd being uploaded.
 export const MAX_AUDIO_BYTES = 500 * 1024 * 1024;
 
+// How much of one recording gets transcribed. The notes read about the first
+// 3 hours of a transcript (MAX_TRANSCRIPT_CHARS), so they lose nothing to this.
+export const MAX_LECTURE_HOURS = 4;
+
 export function isAllowedAudioType(contentType: string): boolean {
   return contentType.startsWith("audio/");
+}
+
+/** Whether this is audio the class uploaded to the app's own storage (saveLectureAudio puts it in this folder). */
+export function isUploadedLectureAudio(rawUrl: string, classId: string): boolean {
+  if (!URL.canParse(rawUrl)) return false;
+  const url = new URL(rawUrl);
+  return (
+    url.protocol === "https:" &&
+    url.hostname.endsWith(".public.blob.vercel-storage.com") &&
+    url.pathname.startsWith(`/lectures/${classId}/`)
+  );
 }
 
 const AUDIO_TYPES_BY_EXTENSION: Record<string, string> = {

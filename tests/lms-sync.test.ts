@@ -13,6 +13,12 @@ import {
 import { emptyReport, failedReport, parseReport, summarizeReport } from "../src/lib/lms/report";
 import { createFakePrisma } from "./helpers/fake-prisma";
 
+// Canvas requests go through safe-fetch.ts, which uses Node's own https; here they go to the stubbed fetch.
+vi.mock("../src/lib/lms/safe-fetch", async (original) => ({
+  ...(await original<typeof import("../src/lib/lms/safe-fetch")>()),
+  fetchPublicResponse: (url: string, options: { headers?: Record<string, string> }) => fetch(url, { headers: options.headers }),
+}));
+
 const NOW = new Date("2026-10-05T16:00:00Z");
 const BASE = "https://school.instructure.com";
 const SOON = "2026-10-08T03:59:00Z";

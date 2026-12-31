@@ -5,10 +5,9 @@ import { prisma } from "@/lib/prisma";
 // Sliding-window limits stored in Postgres (the RateLimitEvent model), not
 // in memory: serverless instances don't share memory, so an in-process
 // counter would reset on every cold start and never see other instances'
-// traffic. Deliberately simple — count recent rows, refuse past the limit.
-// A burst of concurrent requests can overshoot a limit by a few, which is
-// fine for what these are for: capping password guessing and runaway AI or
-// transcription spend, not metering.
+// traffic. An attempt is recorded first and counted second, so requests
+// arriving at the same moment see each other and can't go past a limit
+// together. (A burst right at the limit may refuse one it could have allowed.)
 
 export interface RateLimitRule {
   limit: number;
@@ -49,7 +48,7 @@ export const RATE_LIMITS = {
   // New lectures (each one means an AssemblyAI transcription and a long
   // note-generation call), plus audio upload tokens as a backstop for
   // uploads that never become a lecture.
-  lecture: { limit: 15, windowMs: DAY },
+  lecture: { limit: 6, windowMs: DAY },
   upload: { limit: 20, windowMs: DAY },
   // Free-access code guesses per account (src/app/account/actions.ts).
   freeAccessCode: { limit: 10, windowMs: 60 * MINUTE },
@@ -80,7 +79,7 @@ export async function isRateLimited(key: string, rule: RateLimitRule): Promise<b
 
 /** Returns the new row's id. */
 export async function recordRateLimitEvent(key: string): Promise<string> {
-  const { id } = await prisma.rateLimitEvent.create({ data: { key } });
+  const { id } = await prisma.rateLimitEvent.create({ data: { key }, select: { id: true } });
   // Opportunistic cleanup instead of a cron job (this app has none): about
   // one call in fifty prunes every row that's too old to matter.
   if (Math.random() < 0.02) {
@@ -98,11 +97,30 @@ export async function recordRateLimitEvent(key: string): Promise<string> {
   return id;
 }
 
-/** Checks and records in one step. Returns false, recording nothing, when over the limit. */
+/**
+ * Takes one place under the limit and returns its id, or null (keeping
+ * nothing) when the limit is reached. releaseRateLimit gives the place back,
+ * for attempts that turn out not to count, like a correct password.
+ */
+export async function claimRateLimit(key: string, rule: RateLimitRule): Promise<string | null> {
+  // Refusing here saves a write, and keeps refused tries from piling up.
+  if (await isRateLimited(key, rule)) return null;
+  const id = await recordRateLimitEvent(key);
+  const recent = await prisma.rateLimitEvent.count({
+    where: { key, createdAt: { gte: new Date(Date.now() - rule.windowMs) } },
+  });
+  if (recent <= rule.limit) return id;
+  await releaseRateLimit(id);
+  return null;
+}
+
+export async function releaseRateLimit(id: string): Promise<void> {
+  await prisma.rateLimitEvent.deleteMany({ where: { id } });
+}
+
+/** Checks and records in one step. Returns false, keeping nothing, when over the limit. */
 export async function consumeRateLimit(key: string, rule: RateLimitRule): Promise<boolean> {
-  if (await isRateLimited(key, rule)) return false;
-  await recordRateLimitEvent(key);
-  return true;
+  return (await claimRateLimit(key, rule)) !== null;
 }
 
 export async function clearRateLimit(key: string): Promise<void> {

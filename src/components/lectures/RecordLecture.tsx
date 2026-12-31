@@ -7,6 +7,7 @@ import type { ClassSuggestion, ScheduleSlot } from "@/lib/record-class";
 import { LectureRecorder } from "./LectureRecorder";
 import { AudioUpload } from "./AudioUpload";
 import { NativeInbox } from "./NativeInbox";
+import { keptRecordings } from "./recording-safety";
 
 export interface RecordableClass {
   id: string;
@@ -42,7 +43,12 @@ export function RecordLecture({
   timezone: string;
 }) {
   const router = useRouter();
-  const [classId, setClassId] = useState<string>(suggestion?.classId ?? "");
+  const [classId, setClassId] = useState<string>(() => {
+    // A recording that still has to be added comes first. (There's never one
+    // on a fresh page load, so this matches what the server drew.)
+    const waiting = keptRecordings().find((r) => classes.some((c) => c.id === r.classId));
+    return waiting?.classId ?? suggestion?.classId ?? "";
+  });
   const [mode, setMode] = useState<"record" | "upload">("record");
   const [busy, setBusy] = useState(false);
 
@@ -89,7 +95,7 @@ export function RecordLecture({
         </select>
         {suggested ? (
           <p className="mt-1.5 text-xs leading-relaxed text-ink-faint">
-            Picked from your schedule: {suggested.name} is {SUGGESTION_LABEL[suggestion.reason]}.
+            {classId === suggested.id ? "Picked from your schedule" : "On your schedule"}: {suggested.name} is {SUGGESTION_LABEL[suggestion.reason]}.
           </p>
         ) : (
           <p className="mt-1.5 text-xs leading-relaxed text-ink-faint">

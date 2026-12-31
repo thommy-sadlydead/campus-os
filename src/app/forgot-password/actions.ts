@@ -8,6 +8,8 @@ import { revokeAllGrants } from "@/lib/oauth/oauth-server";
 import { forgotPasswordSchema, resetPasswordSchema } from "@/lib/account-forms";
 import { RATE_LIMITS, clearRateLimit, clientIp, consumeRateLimit } from "@/lib/rate-limit";
 import { sendEmail } from "@/lib/email-send";
+import { revokeExtensionAccess } from "@/lib/lms/extension-auth";
+import { findUserByEmail } from "@/lib/user-lookup";
 import { resetLinkOrigin } from "@/lib/password-reset-server";
 import {
   RESET_LINK_INVALID_MESSAGE,
@@ -40,12 +42,7 @@ export async function requestPasswordResetAction(
   const emailOk = ipOk && (await consumeRateLimit(`password-reset-email:${email.toLowerCase()}`, RATE_LIMITS.passwordResetEmail));
   if (!ipOk || !emailOk) return { error: TOO_MANY, email };
 
-  // Accounts keep the email as typed at sign-up, so match it in any case.
-  const user = await prisma.user.findFirst({
-    where: { email: { equals: email, mode: "insensitive" } },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, email: true },
-  });
+  const user = await findUserByEmail(email);
   if (user) {
     const token = crypto.randomBytes(32).toString("hex");
     const now = new Date();
@@ -92,6 +89,7 @@ export async function resetPasswordAction(
   await prisma.passwordResetToken.deleteMany({ where: { userId: link.userId, usedAt: null } });
   await destroyAllSessions(link.userId);
   await revokeAllGrants(link.userId);
+  await revokeExtensionAccess(link.userId);
   await clearRateLimit(`login-email:${link.user.email.toLowerCase()}`);
   await createSession(link.userId);
   redirect("/dashboard");

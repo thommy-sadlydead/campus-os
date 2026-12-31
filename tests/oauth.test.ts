@@ -233,7 +233,7 @@ describe("safeNextPath", () => {
   });
 
   it("refuses anything that could leave the site", () => {
-    for (const bad of ["//evil.com", "https://evil.com", "/\\evil.com", "evil", "/x\r\nSet-Cookie: a", "", null, undefined]) {
+    for (const bad of ["//evil.com", "https://evil.com", "/\\evil.com", "/\t/evil.com", "/\t\\evil.com", "/\u0000/evil.com", "evil", "/x\r\nSet-Cookie: a", "", null, undefined]) {
       expect(safeNextPath(bad)).toBeNull();
     }
   });

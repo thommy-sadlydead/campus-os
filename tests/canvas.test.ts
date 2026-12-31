@@ -9,6 +9,12 @@ import {
   type CanvasConfig,
 } from "../src/lib/canvas";
 
+// Canvas requests go through safe-fetch.ts, which uses Node's own https; here they go to the stubbed fetch.
+vi.mock("../src/lib/lms/safe-fetch", async (original) => ({
+  ...(await original<typeof import("../src/lib/lms/safe-fetch")>()),
+  fetchPublicResponse: (url: string, options: { headers?: Record<string, string> }) => fetch(url, { headers: options.headers }),
+}));
+
 const CANVAS_BASE = "https://cedarville.instructure.com";
 
 describe("classifyCanvasUrl", () => {

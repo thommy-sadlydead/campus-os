@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
 import { hasAccess } from "@/lib/billing-server";
 import { ALLOWED_AUDIO_CONTENT_TYPES, MAX_AUDIO_BYTES } from "@/lib/lecture-notes";
 import { RATE_LIMITS, consumeRateLimit } from "@/lib/rate-limit";
@@ -29,7 +30,14 @@ export async function POST(request: Request) {
     const jsonResponse = await handleUpload({
       body,
       request,
-      onBeforeGenerateToken: async () => {
+      onBeforeGenerateToken: async (pathname) => {
+        // Same check as /api/material-upload: only into one of the student's own classes.
+        const [folder, classId] = pathname.split("/");
+        const owned =
+          folder === "lectures" &&
+          classId &&
+          (await prisma.class.findFirst({ where: { id: classId, userId: user.id }, select: { id: true } }));
+        if (!owned) throw new Error("That class wasn't found.");
         // Backstop for uploads that never become a lecture (the Lectures tab
         // checks the lecture limit before it ever asks for a token).
         if (!(await consumeRateLimit(`upload:${user.id}`, RATE_LIMITS.upload))) {

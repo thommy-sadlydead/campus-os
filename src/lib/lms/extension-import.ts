@@ -280,20 +280,22 @@ export async function ingestUpload(user: User, header: UploadHeader, body: Buffe
 
   let buffer = body;
   if (header.parts > 1) {
+    // The extension picks the upload id, so it's kept under the account's own.
+    const uploadId = `${user.id}:${header.uploadId}`;
     await prisma.extensionUploadPart.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 60 * 60_000) } } });
     await prisma.extensionUploadPart.upsert({
-      where: { uploadId_part: { uploadId: header.uploadId, part: header.part } },
-      create: { userId: user.id, uploadId: header.uploadId, part: header.part, data: body },
+      where: { uploadId_part: { uploadId, part: header.part } },
+      create: { userId: user.id, uploadId, part: header.part, data: body },
       update: { data: body },
     });
     const parts = await prisma.extensionUploadPart.findMany({
-      where: { uploadId: header.uploadId, userId: user.id },
+      where: { uploadId, userId: user.id },
       orderBy: { part: "asc" },
       select: { part: true, data: true },
     });
     if (parts.length < header.parts) return { status: "part-saved" };
     buffer = Buffer.concat(parts.map((p) => Buffer.from(p.data)));
-    await prisma.extensionUploadPart.deleteMany({ where: { uploadId: header.uploadId } });
+    await prisma.extensionUploadPart.deleteMany({ where: { uploadId, userId: user.id } });
   }
   if (buffer.length !== header.totalBytes) {
     return finishResource(user, header.provider, cls.id, cls.syncState.startedAt, asDiscovered(header.resource), {

@@ -266,6 +266,8 @@ export function profileIdFor(userId: string, secret: string): string {
 /** A path inside this site that's safe to send someone to after logging in. */
 export function safeNextPath(next: string | null | undefined): string | null {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return null;
-  if (/[\r\n]/.test(next) || next.length > 4000) return null;
+  // Browsers drop tabs and line breaks from an address before reading it, so
+  // no control character may get this far.
+  if (/[\u0000-\u001f\u007f]/.test(next) || next.length > 4000) return null;
   return next;
 }

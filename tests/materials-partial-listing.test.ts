@@ -5,6 +5,12 @@ import { SchoologyClient } from "../src/lib/lms/schoology";
 import { schoologyMaterialsSource } from "../src/lib/lms/schoology-materials";
 import { advanceMaterialSync, type MaterialsSource } from "../src/lib/materials-sync";
 
+// Canvas requests go through safe-fetch.ts, which uses Node's own https; here they go to the stubbed fetch.
+vi.mock("../src/lib/lms/safe-fetch", async (original) => ({
+  ...(await original<typeof import("../src/lib/lms/safe-fetch")>()),
+  fetchPublicResponse: (url: string, options: { headers?: Record<string, string> }) => fetch(url, { headers: options.headers }),
+}));
+
 // A sync that can't list part of a course must not decide that the files it
 // couldn't see are gone.
 
