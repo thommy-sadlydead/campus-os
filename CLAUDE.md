@@ -441,6 +441,10 @@ no third-party auth.
   the Email nav item and the dashboard's email step only appear for
   `GMAIL_TESTERS` (or everyone with `GMAIL_PUBLIC=1`). Accounts that already
   connected keep it.
+- **New passwords** (sign-up, Account, reset link) all go through
+  `newPasswordProblem` (`src/lib/password-rules.ts`): not a common password,
+  the student's address or our name, and at most 72 bytes, because bcrypt
+  ignores the rest. Signing in never checks it, so older passwords keep working.
 - **Forgot password**: `src/app/forgot-password/actions.ts` (request a link,
   set the new password), `password-reset.ts` (pure rules and the email),
   `password-reset-server.ts`, `email-send.ts` (Resend, hand-rolled). Reset

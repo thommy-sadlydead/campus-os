@@ -10,6 +10,7 @@ import { changePasswordSchema, DELETE_CONFIRMATION_WORD } from "@/lib/account-fo
 import { deleteUserAndData, SubscriptionNotCanceledError } from "@/lib/account-deletion";
 import { revokeExtensionAccess } from "@/lib/lms/extension-auth";
 import { RATE_LIMITS, claimRateLimit, clearRateLimit, consumeRateLimit } from "@/lib/rate-limit";
+import { newPasswordProblem } from "@/lib/password-rules";
 import { freeAccessCodeMatches, isAppRequest, paymentsEnabled } from "@/lib/billing-server";
 import { normalizeFeatures } from "@/lib/features";
 import { availableFeatures, featuresFor } from "@/lib/features-server";
@@ -49,6 +50,9 @@ export async function changePasswordAction(_prev: AccountActionState, formData: 
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
   }
+
+  const problem = newPasswordProblem(parsed.data.newPassword, user.email);
+  if (problem) return { error: problem };
 
   const failure = await checkCurrentPassword(user, parsed.data.currentPassword);
   if (failure) return failure;

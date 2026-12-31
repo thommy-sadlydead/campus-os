@@ -11,6 +11,7 @@ import { RATE_LIMITS, clearRateLimit, clientIp, consumeRateLimit } from "@/lib/r
 import { sendEmail } from "@/lib/email-send";
 import { revokeExtensionAccess } from "@/lib/lms/extension-auth";
 import { findUserByEmail } from "@/lib/user-lookup";
+import { newPasswordProblem } from "@/lib/password-rules";
 import { resetLinkOrigin } from "@/lib/password-reset-server";
 import {
   RESET_LINK_INVALID_MESSAGE,
@@ -69,10 +70,19 @@ export async function resetPasswordAction(
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
 
-  // Claimed with a conditional update, so a link can only ever be used once,
-  // even by two requests at the same moment.
   const now = new Date();
   const tokenHash = hashToken(token);
+  // Before the link is claimed: a refused password mustn't use it up.
+  const owner = await prisma.passwordResetToken.findUnique({
+    where: { tokenHash },
+    select: { user: { select: { email: true } } },
+  });
+  if (!owner) return { error: RESET_LINK_INVALID_MESSAGE };
+  const problem = newPasswordProblem(parsed.data.newPassword, owner.user.email);
+  if (problem) return { error: problem };
+
+  // Claimed with a conditional update, so a link can only ever be used once,
+  // even by two requests at the same moment.
   const claimed = await prisma.passwordResetToken.updateMany({
     where: { tokenHash, usedAt: null, expiresAt: { gt: now } },
     data: { usedAt: now },
