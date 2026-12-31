@@ -30,7 +30,9 @@ export function isUploadedLectureAudio(rawUrl: string, classId: string): boolean
   return (
     url.protocol === "https:" &&
     url.hostname.endsWith(".public.blob.vercel-storage.com") &&
-    url.pathname.startsWith(`/lectures/${classId}/`)
+    url.pathname.startsWith(`/lectures/${classId}/`) &&
+    // An encoded slash, backslash or dot could mean another folder to whoever decodes it. Real names have none.
+    !/%(2f|5c|2e)/i.test(url.pathname)
   );
 }
 

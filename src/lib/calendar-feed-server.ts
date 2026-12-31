@@ -31,6 +31,10 @@ export async function calendarLinksFor(userId: string): Promise<CalendarLinks | 
   return linksFor(await requestOrigin(), decryptSecret(feed.tokenEnc));
 }
 
+export async function hasCalendarLink(userId: string): Promise<boolean> {
+  return (await prisma.calendarFeed.count({ where: { userId } })) > 0;
+}
+
 /** Makes the student's calendar link, or a new one in place of the old (which then stops working). */
 export async function newCalendarLink(userId: string): Promise<void> {
   const token = randomToken();

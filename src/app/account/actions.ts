@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { hasCalendarLink } from "@/lib/calendar-feed-server";
 import { destroyOtherSessions, destroySession, hashPassword, requireUser, verifyPassword } from "@/lib/auth";
 import { revokeAllGrants, revokeApp } from "@/lib/oauth/oauth-server";
 import { changePasswordSchema, DELETE_CONFIRMATION_WORD } from "@/lib/account-forms";
@@ -13,7 +14,14 @@ import { freeAccessCodeMatches, isAppRequest, paymentsEnabled } from "@/lib/bill
 import { normalizeFeatures } from "@/lib/features";
 import { availableFeatures, featuresFor } from "@/lib/features-server";
 
-export type AccountActionState = { error?: string; success?: string } | undefined;
+export type AccountActionState =
+  | {
+      error?: string;
+      success?: string;
+      /** The student has a calendar link, which a new password doesn't replace (CalendarLinkNote). */
+      hasCalendarLink?: boolean;
+    }
+  | undefined;
 
 const TOO_MANY_ATTEMPTS = "Too many wrong passwords. Wait 15 minutes and try again.";
 
@@ -53,7 +61,10 @@ export async function changePasswordAction(_prev: AccountActionState, formData: 
   await destroyOtherSessions(user.id);
   await revokeAllGrants(user.id);
   await revokeExtensionAccess(user.id);
-  return { success: "Password changed. Any other devices and connected apps were signed out." };
+  return {
+    success: "Password changed. Any other devices and connected apps were signed out.",
+    hasCalendarLink: await hasCalendarLink(user.id),
+  };
 }
 
 export async function deleteAccountAction(_prev: AccountActionState, formData: FormData): Promise<AccountActionState> {

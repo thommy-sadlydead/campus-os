@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import { changePasswordAction, deleteAccountAction, type AccountActionState } from "@/app/account/actions";
 import { DELETE_CONFIRMATION_WORD, MIN_PASSWORD_LENGTH } from "@/lib/account-forms";
+import { CalendarLinkNote } from "@/components/schedule/CalendarLinkNote";
 
 const INPUT_CLASS = "field";
 
@@ -63,6 +64,7 @@ export function ChangePasswordForm() {
         autoComplete="new-password"
       />
       <Message state={state} />
+      {state?.hasCalendarLink && <CalendarLinkNote />}
       <SubmitButton label="Change password" pendingLabel="Saving…" />
     </form>
   );

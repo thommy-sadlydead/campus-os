@@ -2,6 +2,7 @@
 
 import crypto from "node:crypto";
 import { redirect } from "next/navigation";
+import { hasCalendarLink } from "@/lib/calendar-feed-server";
 import { prisma } from "@/lib/prisma";
 import { createSession, destroyAllSessions, hashPassword, hashToken } from "@/lib/auth";
 import { revokeAllGrants } from "@/lib/oauth/oauth-server";
@@ -92,5 +93,5 @@ export async function resetPasswordAction(
   await revokeExtensionAccess(link.userId);
   await clearRateLimit(`login-email:${link.user.email.toLowerCase()}`);
   await createSession(link.userId);
-  redirect("/dashboard");
+  redirect((await hasCalendarLink(link.userId)) ? "/dashboard?calendar-link=kept" : "/dashboard");
 }

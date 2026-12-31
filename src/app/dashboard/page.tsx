@@ -27,6 +27,7 @@ import { ChevronRightIcon, MailIcon } from "@/components/icons";
 import { featuresFor } from "@/lib/features-server";
 import { needsFeaturePick } from "@/lib/features";
 import { FeatureChooserCard } from "@/components/dashboard/FeatureChooserCard";
+import { CalendarLinkNote } from "@/components/schedule/CalendarLinkNote";
 import { ClassTimesCard } from "@/components/dashboard/ClassTimesCard";
 import { CLASS_TIMES_NOT_NOW_COOKIE, asksForClassTimes } from "@/lib/class-times";
 import { after } from "next/server";
@@ -57,7 +58,12 @@ const SECTION_TITLES: Record<UrgencyBucket, string> = {
 
 const SECTION_ORDER: UrgencyBucket[] = ["OVERDUE", "TODAY", "TOMORROW", "THIS_WEEK", "LATER", "NO_DATE", "REVIEW"];
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  /** "calendar-link=kept" after a password reset (src/app/forgot-password/actions.ts). */
+  searchParams: Promise<{ "calendar-link"?: string }>;
+}) {
   const user = await requireUser();
   // Features are picked before any of the student's data shows (sign-up
   // sends a new account to /welcome; this catches one that got here
@@ -242,6 +248,7 @@ export default async function DashboardPage() {
           emptyText="Nothing on file right now. New assignments show up here after a sync."
         >
           {canvas?.tokenRefused && <CanvasStoppedCard />}
+          {(await searchParams)["calendar-link"] === "kept" && <CalendarLinkNote />}
           {features.has("risk") && <RiskStatusCard risk={risk} />}
           <WhatNowPanel />
           {!user.featuresChosenAt && !demo && <FeatureChooserCard />}
