@@ -435,6 +435,12 @@ describe("applyLmsCourses", () => {
 });
 
 describe("summarizeReport", () => {
+  it("says no classes came in, not that it synced none", () => {
+    expect(summarizeReport(emptyReport("canvas", NOW))).toBe("No classes came in.");
+    const closed = { ...emptyReport("canvas", NOW), skipped: [{ name: "Chemistry", reason: "Not open yet." }] };
+    expect(summarizeReport(closed)).toBe("No classes came in. 1 course needs a look.");
+  });
+
   it("counts assignments and classes, and says how many courses need a look", () => {
     const report = {
       ...emptyReport("canvas", NOW),
