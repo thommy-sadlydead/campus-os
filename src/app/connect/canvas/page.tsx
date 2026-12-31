@@ -74,16 +74,16 @@ const CALENDAR_STEPS = [
   <>Copy the whole link and paste it here.</>,
 ];
 
-/** The access token form and how to get one. */
-function TokenSetup() {
+/** The access token form and how to get one: two cards, or plain inside a card that's already there. */
+function TokenSetup({ card = "card card-pad" }: { card?: string }) {
   return (
     <div className="grid gap-6 md:grid-cols-2">
-      <div className="card card-pad">
+      <div className={card}>
         <CardHeader icon={<LayersIcon className="h-[18px] w-[18px]" />} title="Your Canvas" />
         <ConnectCanvasForm />
       </div>
 
-      <div className="card card-pad">
+      <div className={card}>
         <CardHeader title="Get an access token" />
         <ConnectVideo lms="canvas" lmsName="Canvas" />
         <ConnectSteps
@@ -115,7 +115,7 @@ export default async function CanvasPage() {
 
   if (!account) {
     const feed = await getLmsConnection(user.id, "canvas");
-    if (feed) return <CanvasFeedConnected user={user} connection={feed} tokenCard={<div className="mt-5"><TokenSetup /></div>} />;
+    if (feed) return <CanvasFeedConnected user={user} connection={feed} tokenCard={<div className="mt-5"><TokenSetup card="" /></div>} />;
     return (
       <AppShell active="/connect" userName={user.name ?? user.email}>
         <BackToConnect />
