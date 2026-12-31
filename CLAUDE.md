@@ -177,6 +177,11 @@ no third-party auth.
   (`src/components/ui/SettingsRow.tsx`; `/account#features` opens one).
   `haptic()` in `src/lib/native-app.ts` uses `ios/App/App/HapticsPlugin.swift`
   from app build 1.3 on.
+- **Older iPhones** (the app allows iOS 15): Safari before 16.4 can't read a
+  pattern with a lookbehind (`(?<=`, `(?<!`), and one in browser code stops
+  every page that loads it. That's why `overrides` in `package.json` holds
+  `mdast-util-gfm-autolink-literal` at 2.0.0; `tests/older-iphones.test.ts`
+  checks the packages that draw notes.
 - **Local preview**: `next dev` crashes on Today, class pages and Schedule
   ("reading 'call'", a client module missing from the page chunk; it happens
   at older commits too), and `next dev --turbopack` serves stale Tailwind
