@@ -347,7 +347,7 @@ async function processFileResource(
   }
 
   try {
-    const buffer = await downloadCanvasFile(meta);
+    const buffer = await downloadCanvasFile(cfg, meta);
     // Falls back to OCR for a scanned PDF (see readDocumentText).
     const content = await readDocumentText(buffer, meta["content-type"] || "", meta.display_name, options);
     return upsertMaterial(prisma, classId, resource, {

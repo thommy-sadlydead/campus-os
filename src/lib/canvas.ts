@@ -439,15 +439,20 @@ export async function fetchCanvasFileMeta(cfg: CanvasConfig, fileId: string): Pr
 }
 
 /**
- * meta.url is a short-lived, pre-signed download link Canvas issues
- * per-request — it's directly fetchable and does NOT take the API bearer
- * token (it's typically backed by S3-style query-signed auth, which an
- * extra Authorization header can actually break).
+ * meta.url is Canvas's download link. Canvas plans to stop honoring the code
+ * in the link on its own, so a link on the student's own Canvas address gets
+ * their token too. No other address ever does: it could be a file host or
+ * anything else, and safe-fetch drops the token if a redirect leaves Canvas.
  */
-export async function downloadCanvasFile(meta: CanvasFile): Promise<Buffer> {
+export async function downloadCanvasFile(cfg: CanvasConfig, meta: CanvasFile): Promise<Buffer> {
   let fileRes: Response;
   try {
-    fileRes = await fetchPublicResponse(meta.url, { maxBytes: MAX_DOCUMENT_FILE_BYTES, timeoutMs: CANVAS_TIMEOUT_MS });
+    const ownCanvas = new URL(meta.url).origin === new URL(cfg.baseUrl).origin;
+    fileRes = await fetchPublicResponse(meta.url, {
+      maxBytes: MAX_DOCUMENT_FILE_BYTES,
+      timeoutMs: CANVAS_TIMEOUT_MS,
+      headers: ownCanvas ? { Authorization: `Bearer ${cfg.token}` } : undefined,
+    });
   } catch (err) {
     if (err instanceof SafeFetchError && err.code === "too-large") throw new Error("That file is too large to read.");
     throw new Error("Couldn't download that file from Canvas.");
@@ -482,7 +487,7 @@ export async function fetchCanvasFileContent(cfg: CanvasConfig, fileId: string):
   const meta = await fetchCanvasFileMeta(cfg, fileId);
   if (meta.locked_for_user) throw new Error("That file is locked in Canvas, so it can't be read yet.");
   if (meta.size > MAX_DOCUMENT_FILE_BYTES) throw new Error("That file is too large to read.");
-  const buffer = await downloadCanvasFile(meta);
+  const buffer = await downloadCanvasFile(cfg, meta);
   const content = await extractCanvasFileContent(meta, buffer);
   return { title: meta.display_name, content };
 }
