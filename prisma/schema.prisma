@@ -588,6 +588,9 @@ model EmailAccount {
   scope            String?
   connectedAt      DateTime  @default(now())
   lastSyncedAt     DateTime?
+  // The student's answer when asked whether AI may sort this inbox (see
+  // emailAiChoice in src/lib/ai-consent.ts). Null: not asked, or no answer yet.
+  aiSorting        Boolean?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

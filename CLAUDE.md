@@ -513,7 +513,8 @@ no third-party auth.
     `APP_URL=http://localhost:3100` and `LMS_ALLOW_LOCAL_URLS=1`.
 - **AI permission**: `ai-consent.ts`. Every feature that sends a student's
   data to Anthropic or AssemblyAI checks `hasAiConsent(user)` on the server
-  first (App Store guideline 5.1.2(i)). A new AI feature must too.
+  first (App Store guideline 5.1.2(i)). A new AI feature must too. Sorting
+  a Gmail inbox asks `emailAiChoice` instead, which can say no on its own.
 - **iPhone/iPad/Mac app**: `ios/` (Capacitor shell around the live site,
   plus a Voice Memos share extension, native background recording and the
   Gmail sign-in sheet). Read `ios/README.md` first. The website side is

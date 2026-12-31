@@ -8,8 +8,9 @@ import { WhatNowPanel } from "@/components/dashboard/WhatNowPanel";
 import { AskPanel } from "@/components/dashboard/AskPanel";
 import { RiskStatusCard } from "@/components/dashboard/RiskStatusCard";
 import { NativeReminders } from "@/components/dashboard/NativeReminders";
+import { EmailAiAsk } from "@/components/email/EmailAi";
 import { AiConsentCard } from "@/components/account/AiConsent";
-import { AI_NOT_NOW_COOKIE, hasAiConsent } from "@/lib/ai-consent";
+import { AI_NOT_NOW_COOKIE, emailAiChoice, hasAiConsent } from "@/lib/ai-consent";
 import Link from "next/link";
 import { loadWorkItemsForUser, getAvailableMinutesToday } from "@/lib/workload";
 import { rankWorkItems, computeWorkloadSummary, type UrgencyBucket } from "@/lib/priority-engine";
@@ -125,6 +126,7 @@ export default async function DashboardPage() {
     meetingCount,
     reminderDeadlines,
     connections,
+    emailAccount,
   ] = await Promise.all([
     featured,
     loadWorkItemsForUser(user.id),
@@ -146,6 +148,7 @@ export default async function DashboardPage() {
         })
       : Promise.resolve([]),
     getConnections(user.id),
+    prisma.emailAccount.findUnique({ where: { userId: user.id }, select: { connectedAt: true, aiSorting: true } }),
   ]);
   // After this page is sent: refresh Canvas grades and notice a refused token (src/lib/grades-server.ts).
   const canvas = connections.find((c) => c.provider === "canvas");
@@ -244,6 +247,7 @@ export default async function DashboardPage() {
           {!user.featuresChosenAt && !demo && <FeatureChooserCard />}
           {asksForClassTimes({ classCount, meetingCount, dismissed: timesNotNow }) && <ClassTimesCard recordOn={features.has("lectures")} />}
           {!hasAiConsent(user) && !(await cookies()).get(AI_NOT_NOW_COOKIE) && <AiConsentCard />}
+          {emailAccount && emailAiChoice(user, emailAccount) === "ask" && <EmailAiAsk />}
           {checkOffNames && <CheckOffNote names={checkOffNames} />}
           {inApp && (
             <NativeReminders

@@ -9,6 +9,8 @@ import { ConnectGmailButton } from "@/components/email/ConnectGmailButton";
 import { disconnectEmailAction } from "@/app/email/actions";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { CheckCircleIcon, MailIcon } from "@/components/icons";
+import { emailAiChoice } from "@/lib/ai-consent";
+import { EmailAiAsk, EmailAiStatus } from "@/components/email/EmailAi";
 import { gmailOpenTo } from "@/lib/gmail-access";
 
 // syncEmailAction (run from SyncButton) reads and classifies up to 60
@@ -81,6 +83,7 @@ export default async function EmailPage({
     );
   }
 
+  const aiChoice = emailAiChoice(user, account);
   const [pendingChangesRaw, emailsRaw] = await Promise.all([
     prisma.pendingChange.findMany({
       where: { userId: user.id, status: "PENDING" },
@@ -122,6 +125,8 @@ export default async function EmailPage({
         }
       />
 
+      {aiChoice === "ask" && <EmailAiAsk />}
+
       <PendingChangesQueue
         changes={pendingChangesRaw.map((c) => ({
           id: c.id,
@@ -138,6 +143,7 @@ export default async function EmailPage({
       />
 
       <h2 className="mb-3 text-sm font-semibold text-ink">Academic feed</h2>
+      {(aiChoice === "allowed" || aiChoice === "declined") && <EmailAiStatus allowed={aiChoice === "allowed"} />}
       <InboxFeed
         emails={emailsRaw.map((e) => ({
           id: e.id,

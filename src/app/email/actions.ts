@@ -8,7 +8,7 @@ import { revokeGoogleToken } from "@/lib/google-oauth";
 import { getValidAccessToken, listMessageIds, getMessage, type GmailMessageSummary } from "@/lib/gmail";
 import { classifyEmail, type ClassificationResult, type ExtractedFact } from "@/lib/email-intelligence";
 import { looksLikeNewsletter, SPECIFIC_CATEGORIES } from "@/lib/email-classify-heuristic";
-import { hasAiConsent } from "@/lib/ai-consent";
+import { emailAiChoice } from "@/lib/ai-consent";
 import { proposeChange, resolvePendingChange, type EntityType } from "@/lib/pending-changes";
 
 /** Best-effort match of an extracted fact's free-text hint to an existing record in the class. */
@@ -160,7 +160,7 @@ export async function syncEmailAction(): Promise<SyncEmailResult> {
   let saved = 0;
   let attempted = 0;
   const deadline = Date.now() + SYNC_TIME_BUDGET_MS;
-  const useAi = hasAiConsent(user);
+  const useAi = emailAiChoice(user, account) === "allowed";
   const toRead = newIds.slice(0, MAX_NEW_PER_SYNC);
 
   // Read and classify a few at a time; save one at a time, so two emails
@@ -233,6 +233,20 @@ export async function syncEmailAction(): Promise<SyncEmailResult> {
   else message = `Synced ${saved} new message(s).`;
 
   return { ok: true, message, fetched: saved, remaining, relevant: relevantCount, changesProposed };
+}
+
+/** Whether AI may sort this student's inbox: the one-time ask, and the switch on the Email page. */
+export async function setEmailAiSortingAction(allow: boolean): Promise<{ error?: string }> {
+  const user = await requireUser();
+  try {
+    await prisma.emailAccount.updateMany({ where: { userId: user.id }, data: { aiSorting: allow === true } });
+  } catch (err) {
+    console.error("Saving the email AI choice failed:", err);
+    return { error: "That didn't save. Try again." };
+  }
+  revalidatePath("/email");
+  revalidatePath("/dashboard");
+  return {};
 }
 
 export async function disconnectEmailAction(): Promise<void> {
