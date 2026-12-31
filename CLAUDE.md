@@ -245,6 +245,9 @@ no third-party auth.
   `viewport-fit=cover`, so anything fixed to the top or bottom pads itself
   with `env(safe-area-inset-*)`, and floating UI near the bottom (toasts)
   sits above the tab bar on phones.
+- **Price, terms and privacy changes are announced with `src/lib/notices.ts`**
+  before they apply: add one to `NOTICES`, and every page shows it until the
+  student presses "Got it" (kept with the date in `NoticeSeen`).
 - **Style with the design system, not one-off classes.** Colors are tokens
   in `src/app/globals.css` (used as `bg-surface`, `text-ink-soft`, etc.);
   Tailwind's `/opacity` modifiers don't work on them, so use the `-soft`

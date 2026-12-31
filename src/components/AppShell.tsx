@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ShellChrome } from "@/components/ShellChrome";
 import { NativeAppBridge } from "@/components/NativeAppBridge";
+import { NoticeBanner } from "@/components/notices/NoticeBanner";
 import { getCurrentUser } from "@/lib/auth";
 import { getAccess, paymentsEnabled } from "@/lib/billing-server";
 import { lmsNavItem } from "@/lib/lms/connections";
@@ -66,6 +67,7 @@ export async function AppShell({
   return (
     <ShellChrome active={active} nav={{ userName, lms, email: features.has("email"), record: features.has("lectures") }}>
       <NativeAppBridge />
+      <NoticeBanner />
       <BillingBanner />
       <FeaturesProvider features={[...features]}>{children}</FeaturesProvider>
     </ShellChrome>
