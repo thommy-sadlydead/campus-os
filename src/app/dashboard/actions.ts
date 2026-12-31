@@ -78,46 +78,60 @@ export async function toggleWorkItemAction(kind: "assignment" | "task", id: stri
   revalidatePath(`/classes/${classId}`);
 }
 
-export interface WhatNowResult {
-  found: boolean;
-  title?: string;
-  className?: string;
-  reason?: string;
-  aiMessage?: string | null;
-}
+export type WhatNowResult =
+  | { found: false }
+  | {
+      found: true;
+      title: string;
+      className: string;
+      reason: string;
+      /** The reason in the AI's words, which arrives later: null without AI, or when it didn't answer. Never rejects on the server. */
+      aiMessage: Promise<string | null>;
+    };
 
+/**
+ * The pick and its plain reason, at once. The AI's wording is sent as a
+ * promise, not awaited: the app runs one Server Action at a time, so
+ * waiting for it here kept a check-off made meanwhile from being saved.
+ */
 export async function whatShouldIDoRightNowAction(): Promise<WhatNowResult> {
   const user = await requireUser();
   const now = new Date();
   const items = await loadWorkItemsForUser(user.id);
   const top = whatShouldIDoRightNow(items, now, user.timezone);
-
-  if (!top) {
-    return { found: false };
-  }
-
-  const availableMinutes = await getAvailableMinutesToday(user.id, now, user.timezone);
-
-  // AI narrative is a polish layer over the deterministic pick — the pick
-  // itself never depends on the model being available or working (or on
-  // the daily AI limit; past it, the deterministic reason shows instead).
-  const aiMessage = hasAiConsent(user) && (await allowAiRequest(user.id))
-    ? await askClaude({
-        job: "short",
-        system:
-          "You are a calm, direct academic productivity assistant. Given one recommended task and light context, write 1-2 sentences telling the student what to do right now and why. No fluff, no emoji, no bullet points — plain sentences. Never invent facts (deadlines, minutes, class names) beyond what's given.",
-        prompt: `Recommended task: "${top.item.title}" for ${top.item.className}.\nUrgency: ${top.bucket}.\nDeterministic reason: ${top.reason}.\nEstimated time: ${top.item.estimatedMinutes ?? "unknown"} minutes.\n${availableMinutes != null ? `Student has ${availableMinutes} minutes of free time logged today.` : "No free-time data logged today."}`,
-        maxTokens: 150,
-      })
-    : null;
+  if (!top) return { found: false };
 
   return {
     found: true,
     title: top.item.title,
     className: top.item.className,
     reason: top.reason,
-    aiMessage,
+    aiMessage: rewordPick(user, top, now).catch((err) => {
+      console.error("Rewording the pick failed:", err);
+      return null;
+    }),
   };
+}
+
+/**
+ * The AI wording is a polish layer over the deterministic pick: the pick
+ * itself never depends on the model being available or working (or on the
+ * daily AI limit; past it, the deterministic reason stays).
+ */
+async function rewordPick(
+  user: Awaited<ReturnType<typeof requireUser>>,
+  top: NonNullable<ReturnType<typeof whatShouldIDoRightNow>>,
+  now: Date
+): Promise<string | null> {
+  if (!hasAiConsent(user) || !(await allowAiRequest(user.id))) return null;
+  const availableMinutes = await getAvailableMinutesToday(user.id, now, user.timezone);
+  return askClaude({
+    job: "short",
+    system:
+      "You are a calm, direct academic productivity assistant. Given one recommended task and light context, write 1-2 sentences telling the student what to do right now and why. No fluff, no emoji, no bullet points — plain sentences. Never invent facts (deadlines, minutes, class names) beyond what's given.",
+    prompt: `Recommended task: "${top.item.title}" for ${top.item.className}.\nUrgency: ${top.bucket}.\nDeterministic reason: ${top.reason}.\nEstimated time: ${top.item.estimatedMinutes ?? "unknown"} minutes.\n${availableMinutes != null ? `Student has ${availableMinutes} minutes of free time logged today.` : "No free-time data logged today."}`,
+    maxTokens: 150,
+  });
 }
 
 const timeString = z.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM.");
