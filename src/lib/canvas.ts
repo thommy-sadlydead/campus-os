@@ -136,7 +136,7 @@ async function canvasGet<T>(cfg: CanvasConfig, path: string): Promise<T> {
   const res = await canvasFetchWithRetry(url, cfg.token);
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    throw new CanvasApiError(res.status, `Canvas API ${path} failed: ${res.status} ${res.statusText} ${body}`);
+    throw new CanvasApiError(res.status, `Canvas API ${path} failed: ${res.status} ${res.statusText} ${body.slice(0, 200)}`);
   }
   return res.json() as Promise<T>;
 }
@@ -155,7 +155,7 @@ async function canvasGetAllPages<T>(cfg: CanvasConfig, path: string): Promise<T[
     const res = await canvasFetchWithRetry(url, cfg.token);
     if (!res.ok) {
       const body = await res.text().catch(() => "");
-      throw new CanvasApiError(res.status, `Canvas API ${path} failed: ${res.status} ${res.statusText} ${body}`);
+      throw new CanvasApiError(res.status, `Canvas API ${path} failed: ${res.status} ${res.statusText} ${body.slice(0, 200)}`);
     }
     const page = (await res.json()) as T[];
     results.push(...page);

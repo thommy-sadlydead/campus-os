@@ -228,7 +228,7 @@ async function getFollowing(rawUrl: string, options: FetchOptions) {
     }
     if (result.status >= 300 && result.status < 400) {
       if (!result.location) throw new SafeFetchError("That link redirected nowhere.", "redirects");
-      const next = new URL(result.location, url);
+      const next = redirectTarget(result.location, url);
       if (next.origin !== url.origin) headers = withoutAuthorization(headers);
       url = next;
       continue;
@@ -236,6 +236,15 @@ async function getFollowing(rawUrl: string, options: FetchOptions) {
     return result;
   }
   throw new SafeFetchError("That link redirected too many times.", "redirects");
+}
+
+/** Node's own error for a bad address repeats both addresses, and a calendar link is a secret. */
+function redirectTarget(location: string, from: URL): URL {
+  try {
+    return new URL(location, from);
+  } catch {
+    throw new SafeFetchError("That link redirected to a broken address.", "redirects");
+  }
 }
 
 function withoutAuthorization(headers: Record<string, string> | undefined) {
