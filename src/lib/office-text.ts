@@ -137,6 +137,14 @@ export async function extractPdfText(buffer: Buffer): Promise<string> {
 }
 
 /**
+ * Limits on an EPUB's list of files. Each file's path is worked out from the
+ * list's own folder, so a very long folder times very many files would hold
+ * up the server. Real books come nowhere near either.
+ */
+const MAX_OPF_PATH_LENGTH = 500;
+const MAX_MANIFEST_ITEMS = 20_000;
+
+/**
  * Resolves an EPUB manifest href (relative to the OPF package file's own
  * directory, not the zip root) into a path usable with JSZip's flat file
  * map. EPUB manifests don't typically use "../", but this handles it
@@ -167,7 +175,7 @@ export async function extractEpubText(buffer: Buffer): Promise<string> {
   const containerXml = await zip.read("META-INF/container.xml");
   if (containerXml === null) return "";
   const opfPath = containerXml.match(/full-path="([^"]+)"/)?.[1];
-  if (!opfPath) return "";
+  if (!opfPath || opfPath.length > MAX_OPF_PATH_LENGTH) return "";
 
   const opf = await zip.read(opfPath);
   if (opf === null) return "";
@@ -177,7 +185,7 @@ export async function extractEpubText(buffer: Buffer): Promise<string> {
   const manifest = new Map<string, string>();
   const itemPattern = /<item\b[^>]*>/g;
   let itemMatch: RegExpExecArray | null;
-  while ((itemMatch = itemPattern.exec(opfXml)) !== null) {
+  for (let n = 0; n < MAX_MANIFEST_ITEMS && (itemMatch = itemPattern.exec(opfXml)) !== null; n++) {
     const tag = itemMatch[0];
     const id = tag.match(/\bid="([^"]+)"/)?.[1];
     const href = tag.match(/\bhref="([^"]+)"/)?.[1];
