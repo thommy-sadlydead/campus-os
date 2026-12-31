@@ -9,6 +9,7 @@ import type { Plan, SubscriptionStatus } from "@/lib/billing";
 // STRIPE_PRICE_MONTHLY and STRIPE_PRICE_YEARLY (see .env.example).
 
 const API = "https://api.stripe.com/v1";
+const TIMEOUT_MS = 15_000;
 
 export function stripeConfigured(): boolean {
   return Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_MONTHLY && process.env.STRIPE_PRICE_YEARLY);
@@ -64,6 +65,7 @@ export async function stripeRequest<T>(
     },
     body: method === "POST" ? query : undefined,
     cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const body = (await res.json().catch(() => null)) as { error?: { message?: string; code?: string; param?: string } } | null;
   if (!res.ok) {
@@ -146,6 +148,24 @@ export function stripeCancellation(sub: StripeSubscription, periodEnd: Date): { 
     cancelAtPeriodEnd: sub.cancel_at_period_end || cancelAt !== null,
     accessEnds: cancelAt && cancelAt < periodEnd ? cancelAt : periodEnd,
   };
+}
+
+/**
+ * Cancels a subscription now, so it never charges again. Returns quietly if it
+ * had already ended, and throws if it may still be on.
+ */
+export async function cancelStripeSubscription(id: string): Promise<void> {
+  try {
+    await stripeRequest("DELETE", `/subscriptions/${id}`);
+  } catch (cancelError) {
+    // How Stripe answers for one that has already ended isn't something to
+    // rely on, so look at the subscription itself.
+    const ended = await stripeRequest<StripeSubscription>("GET", `/subscriptions/${id}`).then(
+      (sub) => sub.status === "canceled" || sub.status === "incomplete_expired",
+      (err) => err instanceof StripeError && err.code === "resource_missing"
+    );
+    if (!ended) throw cancelError;
+  }
 }
 
 export function stripePriceId(plan: Plan): string | undefined {

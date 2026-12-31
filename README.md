@@ -906,7 +906,8 @@ Not built — one deliberately flagged gap, unrelated to the phase plan:
   requests per user (200 a day), new lectures per user (15 a day) and audio
   upload tokens per user (20 a day).
 - Account → Delete account removes the user and every row that belongs to
-  them (schema cascades), deletes their lecture audio from Blob and their
+  them (schema cascades), cancels a website subscription first (if Stripe
+  can't, nothing is deleted and the student is asked to try again), deletes their lecture audio from Blob and their
   transcripts from AssemblyAI, and revokes the Gmail grant at Google.
   Disconnecting Gmail revokes the grant too. AssemblyAI transcripts are also
   deleted as soon as a lecture's transcript text is saved.

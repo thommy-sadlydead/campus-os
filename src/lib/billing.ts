@@ -84,6 +84,24 @@ export function accessFor(
   return { kind: "none", trialEndedAt: account.trialEndsAt };
 }
 
+/**
+ * The website (Stripe) subscription that's still on, whatever else gives the
+ * account access (a free-access code, an App Store subscription) and even past
+ * its paid period, since a failed payment is tried again. One that will charge
+ * again comes before one set to end.
+ */
+export function websiteSubscriptionFor(subscriptions: SubscriptionLike[]): SubscriptionLike | null {
+  return (
+    subscriptions
+      .filter((sub) => sub.source === "stripe" && (sub.status === "active" || sub.status === "past_due"))
+      .sort(
+        (a, b) =>
+          Number(a.cancelAtPeriodEnd) - Number(b.cancelAtPeriodEnd) ||
+          b.currentPeriodEnd.getTime() - a.currentPeriodEnd.getTime()
+      )[0] ?? null
+  );
+}
+
 /** Free-access codes from FREE_ACCESS_CODE: one or more, comma-separated, case-insensitive. */
 export function parseFreeAccessCodes(value: string | undefined): string[] {
   return (value ?? "")

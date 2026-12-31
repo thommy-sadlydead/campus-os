@@ -16,6 +16,9 @@ export default defineConfig({
       "server-only": path.resolve(dirname, "./tests/mocks/server-only.ts"),
     },
   },
+  // tsconfig leaves JSX for Next.js to compile; tests that draw a component
+  // need it compiled here.
+  oxc: { jsx: { runtime: "automatic" } },
   test: {
     environment: "node",
   },
