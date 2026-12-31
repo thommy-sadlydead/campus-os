@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
-import { generateFlashcardsAction } from "@/app/classes/[id]/study-actions";
+import { useEffect, useState } from "react";
+import { unstable_rethrow, useRouter } from "next/navigation";
+import { startFlashcardsAction } from "@/app/classes/[id]/study-actions";
 import { DEFAULT_FLASHCARD_COUNT, FLASHCARD_COUNTS } from "@/lib/flashcards";
 import { SparkIcon } from "@/components/icons";
 import type { StudySourceOption } from "./study-types";
@@ -30,7 +30,8 @@ export function FlashcardMaker({
   const [count, setCount] = useState<number>(DEFAULT_FLASHCARD_COUNT);
   const [focus, setFocus] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  // Not a transition: React would hold back every other change on the page until the cards are made.
+  const [pending, setPending] = useState(false);
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
@@ -41,19 +42,23 @@ export function FlashcardMaker({
     return () => clearInterval(timer);
   }, [pending]);
 
-  function make() {
+  async function make() {
     setError(null);
-    startTransition(async () => {
-      const result = await generateFlashcardsAction(classId, { source, count, focus: focus.trim() || undefined });
-      if (result?.error) {
-        setError(result.error);
-        return;
-      }
+    setPending(true);
+    try {
+      const { reply } = await startFlashcardsAction(classId, { source, count, focus: focus.trim() || undefined });
+      const result = await reply;
+      if (result?.error) setError(result.error);
       if (result?.deckId) {
         router.refresh();
         onMade(result.deckId);
       }
-    });
+    } catch (err) {
+      unstable_rethrow(err);
+      setError("Couldn't make flashcards just now. Check your connection and try again.");
+    } finally {
+      setPending(false);
+    }
   }
 
   if (pending) {

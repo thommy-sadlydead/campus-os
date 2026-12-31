@@ -15,6 +15,7 @@ import { startOfTzDay } from "@/lib/time";
 import { buildCrossAppPrompt } from "@/lib/cross-app-context";
 import { runStudyAgent } from "@/lib/study-agent/agent";
 import { HISTORY_MAX_QUESTION_CHARS, cleanHistory } from "@/lib/study-agent/text";
+import { REPLY_FAILED, replyLater, type LaterReply } from "@/lib/assistant-reply";
 import { isStudyGuideRequest } from "@/lib/study-guides";
 import { saveStudyGuide, type SavedNote } from "@/lib/study-guides-server";
 import { featuresFor } from "@/lib/features-server";
@@ -204,8 +205,17 @@ export interface AskResult {
  * fabricated conversational answer. `history` is the conversation so far,
  * kept by the browser; it's untrusted, so cleanHistory checks and caps it.
  */
-export async function askCrossAppAction(question: string, history?: unknown): Promise<AskResult> {
+export async function askCrossAppAction(question: string, history?: unknown): Promise<LaterReply<AskResult>> {
   const user = await requireUser();
+  return replyLater(answerAcrossClasses(user, question, history), REPLY_FAILED);
+}
+
+/** The answer itself. Runs after the action has ended: see src/lib/assistant-reply.ts. */
+async function answerAcrossClasses(
+  user: Awaited<ReturnType<typeof requireUser>>,
+  question: string,
+  history: unknown
+): Promise<AskResult> {
   const trimmed = question.trim().slice(0, HISTORY_MAX_QUESTION_CHARS);
   if (!trimmed) return { answer: "Ask a question first.", usedAi: false, remember: false };
 

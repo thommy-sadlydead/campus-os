@@ -501,7 +501,11 @@ no third-party auth.
   failure. The last earlier turn carries a cache breakpoint, since every
   lookup round resends it. `text.ts` holds the pure
   helpers; `tests/study-agent.test.ts` drives the loop with a scripted
-  client. Other AI features make one request on the model picked for the job
+  client. The Server Actions (and making flashcards) return the answer as a promise
+  (`src/lib/assistant-reply.ts`), because the browser runs one action at a
+  time: awaiting it there held back a check-off made meanwhile, and closing
+  the page lost it. Code behind that promise can't call `revalidatePath`
+  (Next.js throws once the action has ended). Other AI features make one request on the model picked for the job
   in `src/lib/ai-models.ts` (Dec 30, 2026): "short" jobs (What now, risk,
   breakdowns, email sorting, matching materials) on Haiku 5.5 with thinking
   off, "writing" jobs (lecture notes, flashcards, syllabus help, OCR) on

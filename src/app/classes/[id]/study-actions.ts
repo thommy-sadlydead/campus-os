@@ -17,6 +17,7 @@ import {
   type FlashcardSource,
 } from "@/lib/flashcards";
 import { nextReview } from "@/lib/spaced-review";
+import { replyLater, type LaterReply } from "@/lib/assistant-reply";
 
 // The Study tab's flashcards. Every action checks the class or card belongs
 // to the signed-in student: like every server action, these can be called
@@ -71,6 +72,25 @@ export async function generateFlashcardsAction(
   input: { source: string; count: number; focus?: string }
 ): Promise<StudyActionResult> {
   const user = await requireUser();
+  const made = await makeFlashcards(user, classId, input);
+  if (made?.deckId) revalidatePath(`/classes/${classId}`);
+  return made;
+}
+
+/** The same for the "Make flashcards" button, without holding up other changes while the AI writes: see src/lib/assistant-reply.ts. */
+export async function startFlashcardsAction(
+  classId: string,
+  input: { source: string; count: number; focus?: string }
+): Promise<LaterReply<StudyActionResult>> {
+  const user = await requireUser();
+  return replyLater(makeFlashcards(user, classId, input), { error: "Couldn't make flashcards just now. Try again in a moment." });
+}
+
+async function makeFlashcards(
+  user: Awaited<ReturnType<typeof requireUser>>,
+  classId: string,
+  input: { source: string; count: number; focus?: string }
+): Promise<StudyActionResult> {
   const cls = await prisma.class.findFirst({ where: { id: classId, userId: user.id }, select: { id: true, name: true } });
   if (!cls) return { error: "That class wasn't found." };
   const parsed = generateSchema.safeParse(input);
@@ -108,7 +128,6 @@ export async function generateFlashcardsAction(
       cards: { create: cards.map((c, i) => ({ front: c.front, back: c.back, order: i })) },
     },
   });
-  revalidatePath(`/classes/${cls.id}`);
   return { deckId: deck.id };
 }
 

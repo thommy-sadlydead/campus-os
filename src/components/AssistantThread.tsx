@@ -5,10 +5,12 @@ import { AiMarkdown } from "@/components/AiMarkdown";
 import { MARKDOWN_CLASSNAME } from "@/lib/markdown";
 import { copyToClipboard } from "@/lib/clipboard";
 import { HISTORY_MAX_TURNS, type ConversationTurn } from "@/lib/study-agent/text";
+import { REPLY_FAILED, type LaterReply } from "@/lib/assistant-reply";
 import { questionsLeftNote } from "@/lib/question-limit";
 import type { SavedNote } from "@/lib/study-guides";
 import { AnswerSources } from "@/components/AnswerSources";
 import { CheckIcon, CopyIcon, PlusIcon, SparkIcon } from "@/components/icons";
+import { useRouter } from "next/navigation";
 
 // A conversation with the study assistant (Today's "Ask about everything"
 // and each class's assistant). The browser holds it: each question goes to
@@ -55,8 +57,9 @@ export interface AssistantConversation {
 }
 
 export function useAssistantConversation(
-  send: (request: AssistantRequest, history: ConversationTurn[]) => Promise<AssistantReply>
+  send: (request: AssistantRequest, history: ConversationTurn[]) => Promise<LaterReply<AssistantReply>>
 ): AssistantConversation {
+  const router = useRouter();
   const [turns, setTurnsState] = useState<AssistantTurn[]>([]);
   // The latest turns, for an ask() that resolves after later renders.
   const current = useRef<AssistantTurn[]>([]);
@@ -81,10 +84,14 @@ export function useAssistantConversation(
     setTurns([...before, { id, label, request, reply: null }]);
     let reply: AssistantReply;
     try {
-      reply = await send(request, history);
+      // Two waits: the action ends at once, so other changes can be saved
+      // while the answer is on its way. A lost connection fails either one.
+      reply = await (await send(request, history)).reply;
     } catch {
-      reply = { answer: "Something went wrong. Try again in a moment.", usedAi: false, remember: false };
+      reply = REPLY_FAILED;
     }
+    // A study guide was saved after the action ended: show it in Notes.
+    if (reply.savedNote) router.refresh();
     if (asked !== generation.current) return;
     setTurns(current.current.map((t) => (t.id === id ? { ...t, reply } : t)));
   }
