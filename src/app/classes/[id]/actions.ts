@@ -8,6 +8,9 @@ import { DATE_PATTERN, meetingTimeProblem, parseMeetingDays } from "@/lib/meetin
 import { parseGradePercent } from "@/lib/grades";
 import { recordGrade } from "@/lib/grade-records";
 import { featuresFor } from "@/lib/features-server";
+import { getLmsConnection, readSettings } from "@/lib/lms/connections";
+import { withCourseSkipped, type FeedCourseSettings } from "@/lib/lms/feed-courses";
+import { isFeedProvider } from "@/lib/lms/providers";
 
 /**
  * Confirms the class belongs to the current user, or throws. These are all
@@ -87,6 +90,40 @@ export async function setGradeTargetAction(classId: string, target: number | nul
   await prisma.class.update({ where: { id: classId }, data: { gradeTarget: value } });
   revalidatePath(`/classes/${classId}`);
   revalidatePath("/dashboard");
+}
+
+/**
+ * Hides a class (archived) from Today, Schedule, Classes and the rest, or
+ * brings it back. Nothing in it is deleted. A class from a calendar link is
+ * also marked left out in that connection's choices, since saving those
+ * choices brings back every class they include (saveFeedCoursesAction).
+ */
+export async function setClassHiddenAction(classId: string, hidden: boolean): Promise<{ error: string } | undefined> {
+  const user = await requireUser();
+  const cls = await prisma.class.findFirst({ where: { id: String(classId), userId: user.id } });
+  if (!cls) return { error: "That class isn't here anymore." };
+  const archived = hidden === true;
+  const provider = cls.lmsProvider;
+  const connection = provider && isFeedProvider(provider) ? await getLmsConnection(user.id, provider) : null;
+
+  await prisma.$transaction([
+    prisma.class.update({ where: { id: cls.id }, data: { archived } }),
+    // The Chrome extension's connections have no choices to keep in step.
+    ...(connection && connection.method !== "extension" && cls.lmsCourseId
+      ? [
+          prisma.lmsConnection.update({
+            where: { id: connection.id },
+            data: {
+              settings: JSON.stringify(
+                withCourseSkipped(readSettings<FeedCourseSettings>(connection.settings, { courses: {} }), cls.lmsCourseId, archived)
+              ),
+            },
+          }),
+        ]
+      : []),
+  ]);
+  revalidatePath("/", "layout");
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------

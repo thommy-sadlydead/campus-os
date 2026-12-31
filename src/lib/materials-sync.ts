@@ -322,6 +322,7 @@ const IN_FLIGHT_STATUSES = new Set(["DISCOVERING", "DOWNLOADING"]);
  * the same call serves both, which is what makes first-time and future
  * sync "the same underlying engine" at this level too. A course already
  * mid-sync (DISCOVERING/DOWNLOADING) is left alone rather than interrupted.
+ * A hidden (archived) class is left out, here and in advanceMaterialSync.
  */
 export async function queueCourseMaterialSync(
   prisma: PrismaClient,
@@ -329,7 +330,7 @@ export async function queueCourseMaterialSync(
   provider: MaterialsProvider
 ): Promise<void> {
   const classes = await prisma.class.findMany({
-    where: { userId, lmsProvider: provider, lmsCourseId: { not: null } },
+    where: { userId, lmsProvider: provider, lmsCourseId: { not: null }, archived: false },
     select: { id: true, syncState: { select: { status: true } } },
   });
 
@@ -370,7 +371,7 @@ export async function advanceMaterialSync(
   userId: string,
   options: MaterialSyncOptions
 ): Promise<CourseSyncProgress[]> {
-  const where = { userId, lmsProvider: source.provider, lmsCourseId: { not: null } };
+  const where = { userId, lmsProvider: source.provider, lmsCourseId: { not: null }, archived: false };
   const classes = await prisma.class.findMany({ where, include: { syncState: true } });
 
   const next = classes

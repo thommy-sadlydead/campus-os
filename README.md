@@ -137,6 +137,9 @@ as out of scope.
   assistant** ("Summarize my notes," "Make a study guide," "Quiz me,"
   "What am I missing?," "What's due next?," "Prepare me for my next exam")
   that only ever sees that one class's data.
+  "Hide this class" at the end of Overview puts a finished class away (Today,
+  Schedule, Classes, and new files from the LMS) without deleting anything;
+  "Hidden classes" at the bottom of `/classes` brings it back.
 - **Flexible Notes system**: create/rename/delete/reorder sections and
   notes yourself (no forced structure), pin important notes, search across
   a class's notes. Available from each class page and from the top-level

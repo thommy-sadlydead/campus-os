@@ -13,6 +13,7 @@ import { newMeetingProblem } from "@/components/schedule/ScheduleAddForm";
 import { formatDays, formatMeetingDates, groupMeetings, timeLabel, type MeetingDates } from "@/lib/meetings";
 import { useFeature } from "@/components/FeaturesProvider";
 import { GradeCard, type GradeInfo } from "@/components/classes/GradeCard";
+import { HideClassCard } from "@/components/classes/HideClass";
 import { GetHelpCard, type HelpInfo } from "@/components/classes/GetHelpCard";
 
 export interface OverviewClassInfo {
@@ -25,6 +26,8 @@ export interface OverviewClassInfo {
   color: number;
   /** Where the class was synced from ("brightspace"), or null for one added by hand. */
   lmsProvider: string | null;
+  /** Hidden from Today, Classes and the rest (archived); the page then offers to bring it back at the top. */
+  hidden: boolean;
   nextAssignment: { title: string; dueAt: string | null } | null;
   nextExam: { title: string; examAt: string | null } | null;
   /** For Grades (src/lib/features.ts). */
@@ -280,6 +283,12 @@ export function OverviewPanel({
           </button>
         </form>
       </div>
+
+      {!classInfo.hidden && (
+        <div className="lg:col-span-2">
+          <HideClassCard classId={classInfo.id} hidden={false} />
+        </div>
+      )}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { rankWorkItems, computeWorkloadSummary, type WorkItem } from "@/lib/prio
 import { assessRisk, type RiskAssessment } from "@/lib/risk-engine";
 import { featuresFor } from "@/lib/features-server";
 import { formatPercent } from "@/lib/grades";
+import { HiddenClasses } from "@/components/classes/HideClass";
 import { ClassStats } from "@/components/classes/ClassStats";
 
 export default async function ClassesPage() {
@@ -17,7 +18,7 @@ export default async function ClassesPage() {
   const features = await featuresFor(user);
   const now = new Date();
 
-  const [classes, items] = await Promise.all([
+  const [classes, items, hidden] = await Promise.all([
     prisma.class.findMany({
       where: { userId: user.id, archived: false },
       include: {
@@ -35,6 +36,11 @@ export default async function ClassesPage() {
       orderBy: { name: "asc" },
     }),
     loadWorkItemsForUser(user.id),
+    prisma.class.findMany({
+      where: { userId: user.id, archived: true },
+      select: { id: true, name: true, code: true },
+      orderBy: { name: "asc" },
+    }),
   ]);
 
   const itemsByClassName = new Map<string, WorkItem[]>();
@@ -74,9 +80,9 @@ export default async function ClassesPage() {
         <div className="empty">
           <p className="display-num text-[56px] text-ink-faint">0</p>
           <p className="mt-3">
-            No classes on file.{" "}
+            {hidden.length > 0 ? "All your classes are hidden. Bring one back below, or" : "No classes on file."}{" "}
             <Link href="/connect" className="font-semibold text-ink underline decoration-border underline-offset-4">
-              Connect your classes
+              {hidden.length > 0 ? "connect more" : "Connect your classes"}
             </Link>{" "}
             from Canvas, Schoology, Brightspace or Blackboard.
           </p>
@@ -127,6 +133,8 @@ export default async function ClassesPage() {
           })}
         </div>
       )}
+
+      <HiddenClasses classes={hidden} />
     </AppShell>
   );
 }
