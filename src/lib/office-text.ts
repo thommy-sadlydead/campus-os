@@ -1,3 +1,4 @@
+import { withoutNulls } from "./null-characters";
 import JSZip from "jszip";
 import { getDocumentProxy } from "unpdf";
 import { MAX_MATERIAL_CONTENT_LENGTH } from "./lecture-notes";
@@ -207,6 +208,12 @@ export async function extractEpubText(buffer: Buffer): Promise<string> {
   return sections.join("\n\n");
 }
 
+/** A text file's text. The ones Windows calls "Unicode" are UTF-16, marked by their first two bytes. */
+function decodeTextFile(buffer: Buffer): string {
+  const encoding = buffer[0] === 0xff && buffer[1] === 0xfe ? "utf-16le" : buffer[0] === 0xfe && buffer[1] === 0xff ? "utf-16be" : "utf-8";
+  return withoutNulls(new TextDecoder(encoding).decode(buffer));
+}
+
 const EXTENSION_BY_TYPE: Array<{
   test: (contentType: string, filename: string) => boolean;
   kind: "pdf" | "pptx" | "docx" | "epub" | "text" | "html";
@@ -234,7 +241,7 @@ export async function extractDocumentText(buffer: Buffer, contentType: string, f
 
   switch (match.kind) {
     case "pdf":
-      return extractPdfText(buffer);
+      return withoutNulls(await extractPdfText(buffer));
     case "pptx":
       return extractPptxText(buffer);
     case "docx":
@@ -242,8 +249,8 @@ export async function extractDocumentText(buffer: Buffer, contentType: string, f
     case "epub":
       return extractEpubText(buffer);
     case "html":
-      return htmlToReadableText(buffer.toString("utf-8"));
+      return htmlToReadableText(decodeTextFile(buffer));
     case "text":
-      return buffer.toString("utf-8");
+      return decodeTextFile(buffer);
   }
 }

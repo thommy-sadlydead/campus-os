@@ -14,6 +14,7 @@ import { LECTURE_LIMIT_MESSAGE, RATE_LIMITS, consumeRateLimit, isRateLimited } f
 import { MAX_MATERIAL_TITLE_LENGTH, MAX_MATERIAL_CONTENT_LENGTH, isUploadedLectureAudio } from "@/lib/lecture-notes";
 import { htmlToReadableText, extractHtmlTitle } from "@/lib/text";
 import { classifyCanvasUrl, fetchCanvasFileContent, MAX_DOCUMENT_FILE_BYTES, type CanvasConfig } from "@/lib/canvas";
+import { withoutNulls } from "@/lib/null-characters";
 import { extractDocumentText } from "@/lib/office-text";
 import { savedCanvasToken } from "@/lib/crypto";
 import { isOwnBlob, isUploadedMaterial, readUploadedMaterial } from "@/lib/uploaded-file";
@@ -276,7 +277,7 @@ async function fetchReadableTextFromUrl(rawUrl: string): Promise<{ title: string
     );
   }
 
-  const html = page.body.toString("utf8");
+  const html = withoutNulls(page.body.toString("utf8"));
   const title = extractHtmlTitle(html);
   const content = htmlToReadableText(html).slice(0, MAX_MATERIAL_CONTENT_LENGTH);
 

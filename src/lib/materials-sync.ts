@@ -26,6 +26,7 @@ import { ocrPdf } from "./pdf-ocr";
 import { RATE_LIMITS, claimRateLimit, releaseRateLimit } from "./rate-limit";
 import { MAX_MATERIAL_TITLE_LENGTH, MAX_MATERIAL_CONTENT_LENGTH } from "./lecture-notes";
 import { NOT_FETCHED } from "./material-sync-progress";
+import { withoutNulls } from "./null-characters";
 
 // Brightspace and Blackboard materials come from the Chrome extension
 // (src/lib/lms/extension-import.ts), which reuses upsertMaterial and
@@ -131,8 +132,8 @@ export async function upsertMaterial(
   const data = {
     resourceType: resource.resourceType,
     type: input.materialType,
-    title: input.title.slice(0, MAX_MATERIAL_TITLE_LENGTH),
-    content: input.content.slice(0, MAX_MATERIAL_CONTENT_LENGTH),
+    title: withoutNulls(input.title).slice(0, MAX_MATERIAL_TITLE_LENGTH),
+    content: withoutNulls(input.content).slice(0, MAX_MATERIAL_CONTENT_LENGTH),
     sourceUrl: input.sourceUrl ?? resource.sourceUrl,
     lmsUpdatedAt: input.lmsUpdatedAt,
     lastSyncedAt: new Date(),
@@ -296,7 +297,16 @@ export async function processCourseChunk(
       // failing), so the whole chunk can't be brought down by one
       // resource's unexpected error either way.
       console.error(`Materials sync (${provider}): unexpected error processing ${resource.resourceId} for class ${cls.id}:`, err);
-      return "failed" as const;
+      // Written down, so it isn't tried again on every chunk (which never
+      // ends when a whole chunk fails) and the student sees it's missing.
+      return upsertMaterial(prisma, provider, cls.id, resource, {
+        title: resource.title,
+        content: `Couldn't save "${resource.title}".`,
+        materialType: "BOOK",
+        syncStatus: "FAILED",
+        syncError: "Campus OS couldn't save this file.",
+        lmsUpdatedAt: null,
+      }).catch(() => "failed" as const);
     }
   });
 
