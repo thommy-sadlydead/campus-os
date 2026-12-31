@@ -182,6 +182,11 @@ export async function fetchActiveCourses(cfg: CanvasConfig): Promise<CanvasCours
   return canvasGetAllPages<CanvasCourse>(cfg, "/api/v1/courses?enrollment_state=active&include[]=total_scores");
 }
 
+/** Courses Canvas counts as finished for the student. */
+export async function fetchCompletedCourses(cfg: CanvasConfig): Promise<CanvasCourse[]> {
+  return canvasGetAllPages<CanvasCourse>(cfg, "/api/v1/courses?enrollment_state=completed");
+}
+
 /** Courses the student was invited to but hasn't accepted yet; Canvas hides their work until they do. */
 export async function fetchPendingCourses(cfg: CanvasConfig): Promise<CanvasCourse[]> {
   return canvasGetAllPages<CanvasCourse>(cfg, "/api/v1/courses?enrollment_state=invited_or_pending");
