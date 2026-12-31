@@ -12,6 +12,7 @@ import { AI_LIMIT_MESSAGE, allowAiRequest } from "@/lib/rate-limit";
 import { takeQuestion } from "@/lib/question-limit-server";
 import { AI_CONSENT_MESSAGE, hasAiConsent } from "@/lib/ai-consent";
 import { startOfTzDay } from "@/lib/time";
+import { meetingTimeProblem } from "@/lib/meetings";
 import { buildCrossAppPrompt } from "@/lib/cross-app-context";
 import { runStudyAgent } from "@/lib/study-agent/agent";
 import { HISTORY_MAX_QUESTION_CHARS, cleanHistory } from "@/lib/study-agent/text";
@@ -147,7 +148,8 @@ function timeStringToMinutes(hhmm: string): number {
   return h * 60 + m;
 }
 
-export async function addAvailabilityBlockAction(formData: FormData) {
+/** Free time for today. What's wrong comes back as `error`: a thrown one would replace the whole page. */
+export async function addAvailabilityBlockAction(formData: FormData): Promise<{ error?: string }> {
   const user = await requireUser();
   const parsed = availabilitySchema.safeParse({
     start: formData.get("start"),
@@ -155,13 +157,13 @@ export async function addAvailabilityBlockAction(formData: FormData) {
     label: formData.get("label") || undefined,
   });
   if (!parsed.success) {
-    throw new Error("Enter a valid start and end time.");
+    const field = parsed.error.issues[0]?.path[0];
+    return { error: field === "label" ? "Keep the label under 60 characters." : "Add a start and end time." };
   }
   const startMinute = timeStringToMinutes(parsed.data.start);
   const endMinute = timeStringToMinutes(parsed.data.end);
-  if (endMinute <= startMinute) {
-    throw new Error("End time must be after start time.");
-  }
+  const problem = meetingTimeProblem({ startMinute, endMinute, startsOn: null, endsOn: null });
+  if (problem) return { error: problem };
 
   const today = startOfTzDay(new Date(), user.timezone);
   await prisma.availabilityBlock.create({
@@ -176,6 +178,7 @@ export async function addAvailabilityBlockAction(formData: FormData) {
 
   revalidatePath("/dashboard");
   revalidatePath("/schedule");
+  return {};
 }
 
 export interface AskResult {
@@ -264,9 +267,8 @@ async function answerAcrossClasses(
 
 export async function removeAvailabilityBlockAction(id: string) {
   const user = await requireUser();
-  const block = await prisma.availabilityBlock.findUnique({ where: { id } });
-  if (!block || block.userId !== user.id) throw new Error("Not found.");
-  await prisma.availabilityBlock.delete({ where: { id } });
+  // Already removed (a second tap, another tab) is what the student wanted.
+  await prisma.availabilityBlock.deleteMany({ where: { id, userId: user.id } });
   revalidatePath("/dashboard");
   revalidatePath("/schedule");
 }

@@ -1,3 +1,7 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { addAvailabilityBlockAction, removeAvailabilityBlockAction } from "@/app/dashboard/actions";
 import { formatMinutes } from "@/lib/time";
 import { CardHeader } from "@/components/ui/CardHeader";
@@ -16,6 +20,9 @@ export function AvailabilityCard({
 }: {
   blocks: Array<{ id: string; startMinute: number; endMinute: number; label: string | null }>;
 }) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
   const totalMinutes = blocks.reduce((s, b) => s + (b.endMinute - b.startMinute), 0);
 
   return (
@@ -51,7 +58,30 @@ export function AvailabilityCard({
         </>
       )}
 
-      <form action={addAvailabilityBlockAction} className="mt-4 grid grid-cols-2 gap-2">
+      <form
+        // onSubmit, not action: React resets a form after its action, which
+        // would clear what was typed when it's rejected.
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (pending) return;
+          const form = e.currentTarget;
+          const fd = new FormData(form);
+          setError(null);
+          startTransition(async () => {
+            const result = await addAvailabilityBlockAction(fd).catch((err) => {
+              unstable_rethrow(err); // the redirect to sign in, say
+              return { error: "That didn't save. Check your connection and try again." };
+            });
+            if (result.error) {
+              setError(result.error);
+              return;
+            }
+            form.reset();
+            router.refresh();
+          });
+        }}
+        className="mt-4 grid grid-cols-2 gap-2"
+      >
         <label>
           <span className="field-label">Start</span>
           <input type="time" name="start" required className="field" />
@@ -62,9 +92,16 @@ export function AvailabilityCard({
         </label>
         <label className="col-span-2">
           <span className="field-label">Label (optional)</span>
-          <input type="text" name="label" placeholder="e.g. between classes" className="field" />
+          <input type="text" name="label" maxLength={60} placeholder="e.g. between classes" className="field" />
         </label>
-        <button className="btn btn-secondary col-span-2 mt-1">Add free time</button>
+        {error && (
+          <p role="alert" className="col-span-2 text-[13px] text-danger">
+            {error}
+          </p>
+        )}
+        <button type="submit" disabled={pending} className="btn btn-secondary col-span-2 mt-1">
+          {pending ? "Adding…" : "Add free time"}
+        </button>
       </form>
     </section>
   );
