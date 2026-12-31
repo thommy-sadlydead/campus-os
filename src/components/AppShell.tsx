@@ -8,6 +8,7 @@ import { lmsNavItem } from "@/lib/lms/connections";
 import { featuresFor } from "@/lib/features-server";
 import { FeaturesProvider } from "@/components/FeaturesProvider";
 import { AlertIcon, ChevronRightIcon, SparkIcon } from "@/components/icons";
+import { KeptRecordingBar } from "@/components/lectures/KeptRecordingBar";
 
 // Every signed-in page's frame (src/components/ShellChrome.tsx), filled in
 // with the student's name, their LMS and which optional features are on.
@@ -69,6 +70,7 @@ export async function AppShell({
       <NativeAppBridge />
       <NoticeBanner />
       <BillingBanner />
+      <KeptRecordingBar />
       <FeaturesProvider features={[...features]}>{children}</FeaturesProvider>
     </ShellChrome>
   );

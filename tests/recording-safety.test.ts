@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetRecording, keepRecording, keptRecordings, whyNotRecord } from "../src/components/lectures/recording-safety";
+import { forgetRecording, keepRecording, keptRecordings, onKeptRecordingsChange, whyNotRecord } from "../src/components/lectures/recording-safety";
 
 describe("whyNotRecord", () => {
   afterEach(() => vi.useRealTimers());
@@ -60,5 +60,16 @@ describe("kept recordings", () => {
     keepRecording(first);
     keepRecording({ ...first, message: "Still over the limit." });
     expect(keptRecordings().map((r) => r.message)).toEqual(["Still over the limit."]);
+  });
+
+  it("tells whoever is listening when one is kept or dealt with", () => {
+    const counts: number[] = [];
+    const stop = onKeptRecordingsChange(() => counts.push(keptRecordings().length));
+    const a = recording("a");
+    keepRecording(a);
+    forgetRecording(a.file);
+    stop();
+    keepRecording(a);
+    expect(counts).toEqual([1, 0]);
   });
 });

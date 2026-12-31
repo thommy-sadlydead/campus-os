@@ -39,7 +39,8 @@ function formatElapsed(ms: number): string {
  * microphone), warns before leaving mid-recording, and never throws a
  * recording away: if the upload fails, it can be retried or saved to the
  * device, and it's still here after a visit to another page of the app
- * (recording-safety.ts).
+ * (recording-safety.ts). Opening another page stops the recording and keeps
+ * it the same way.
  *
  * In the iPhone app it records natively instead (NativeRecorder), which
  * keeps going with the screen locked or another app open. The recording
@@ -72,6 +73,8 @@ export function LectureRecorder({
   const [notice, setNotice] = useState<string | null>(null);
   const [title, setTitle] = useState(defaultTitle);
   const [failedFile, setFailedFile] = useState<File | null>(null);
+  // The waiting recording stopped because the student left the page, not because adding it failed.
+  const [leftPage, setLeftPage] = useState(false);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -122,6 +125,7 @@ export function LectureRecorder({
       setTitle(waiting.title);
       setElapsedMs(waiting.elapsedMs);
       showFailed(waiting.file, waiting.message);
+      setLeftPage(!!waiting.leftPage);
     }
     return () => {
       mountedRef.current = false;
@@ -178,9 +182,24 @@ export function LectureRecorder({
 
   useEffect(() => {
     return () => {
-      if (recorderRef.current && recorderRef.current.state !== "inactive") {
-        recorderRef.current.onstop = null;
-        recorderRef.current.stop();
+      // Another page (or class tab) was opened mid-recording: stop, and keep
+      // what was recorded. The last audio arrives just before onstop.
+      const recorder = recorderRef.current;
+      if (recorder && recorder.state !== "inactive") {
+        if (recorder.state === "recording") recordedMsRef.current += performance.now() - segmentStartRef.current;
+        recorder.onstop = () => {
+          const file = recordedFile(recorder.mimeType);
+          if (!file || !classIdRef.current) return;
+          keepRecording({
+            classId: classIdRef.current,
+            file,
+            title: titleRef.current,
+            message: `Recording stopped after ${formatElapsed(recordedMsRef.current)}, when you opened another page. Everything up to then is here.`,
+            elapsedMs: recordedMsRef.current,
+            leftPage: true,
+          });
+        };
+        recorder.stop();
       }
       releaseDevices();
     };
@@ -460,20 +479,27 @@ export function LectureRecorder({
     recorder.stop(); // onstop -> finish()
   }
 
+  /** Everything recorded so far as one file, or null when there's nothing. */
+  function recordedFile(mimeType: string): File | null {
+    const type = (mimeType || "audio/webm").split(";")[0];
+    const blob = new Blob(chunksRef.current, { type });
+    chunksRef.current = [];
+    if (blob.size === 0) return null;
+    const extension = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
+    const name = (titleRef.current.trim() || defaultTitle).replace(/[^\w-]+/g, "-").slice(0, 60) || "lecture";
+    return new File([blob], `${name}.${extension}`, { type });
+  }
+
   async function finish(mimeType: string) {
     releaseDevices();
     recorderRef.current = null;
-    const type = mimeType.split(";")[0];
-    const blob = new Blob(chunksRef.current, { type });
-    chunksRef.current = [];
-    if (blob.size === 0) {
+    const file = recordedFile(mimeType);
+    if (!file) {
       setPhase("idle");
       setError("Nothing was recorded. Check the microphone and try again.");
       return;
     }
-    const extension = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
-    const name = (titleRef.current.trim() || defaultTitle).replace(/[^\w-]+/g, "-").slice(0, 60) || "lecture";
-    await uploadRecording(new File([blob], `${name}.${extension}`, { type }));
+    await uploadRecording(file);
   }
 
   async function uploadRecording(file: File) {
@@ -517,6 +543,7 @@ export function LectureRecorder({
 
   function showFailed(file: File, message: string) {
     setFailedFile(file);
+    setLeftPage(false);
     // In the app the recording is already safe in its inbox, and a web
     // view can't save a download anyway.
     setDownloadUrl(native ? null : URL.createObjectURL(file));
@@ -597,7 +624,7 @@ export function LectureRecorder({
         <p className="max-w-xs text-xs text-ink-faint">
           {native
             ? "You can lock your phone or use other apps. Recording keeps going until you stop, and a call only pauses it."
-            : "Keep Campus OS open with the screen on until you stop."}
+            : "Keep this page open with the screen on until you stop."}
         </p>
         {native && phase === "paused" && (
           <button onClick={() => void discardNative()} className="text-xs font-medium text-ink-faint underline underline-offset-2 hover:text-danger">
@@ -628,13 +655,13 @@ export function LectureRecorder({
   if (phase === "failed" && failedFile) {
     return (
       <div className="flex flex-col items-center gap-3 py-4 text-center">
-        <p className="max-w-sm text-sm text-danger">{error}</p>
+        <p className={`max-w-sm text-sm ${leftPage ? "text-ink-soft" : "text-danger"}`}>{error}</p>
         <div className="flex flex-wrap justify-center gap-3">
           <button
             onClick={() => void uploadRecording(failedFile)}
             className="btn btn-primary"
           >
-            Try again
+            {leftPage ? "Add recording" : "Try again"}
           </button>
           {downloadUrl && (
             <a
