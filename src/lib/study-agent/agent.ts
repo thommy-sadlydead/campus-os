@@ -137,8 +137,12 @@ export async function runStudyAgent(
         max_tokens: MAX_TOKENS,
         system,
         tools,
-        // Out of rounds or time: answer now from what's been gathered.
-        ...(outOfRoom ? { tool_choice: { type: "none" as const } } : {}),
+        // Each round resends everything looked up so far, so it's cached up to
+        // its end: the next round reads it back at a fraction of the price.
+        // Out of rounds or time: answer now from what's been gathered. There's
+        // no next round then, and changing tool_choice misses the cache
+        // anyway, so nothing more is written to it.
+        ...(outOfRoom ? { tool_choice: { type: "none" as const } } : { cache_control: { type: "ephemeral" as const } }),
         output_config: { effort: "medium" },
         // If the model declines for policy reasons, Anthropic retries on its
         // default fallback model inside the same call.

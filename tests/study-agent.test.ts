@@ -233,6 +233,27 @@ describe("runStudyAgent", () => {
     });
     expect(result?.answer).toBe("Here's what I found so far.");
     expect(requests[1].tool_choice).toEqual({ type: "none" });
+    // The last round has nobody to read its cache, so it doesn't pay to write one.
+    expect(requests.map((r) => r.cache_control)).toEqual([{ type: "ephemeral" }, undefined]);
+  });
+
+  it("caches each round's lookups for the next, which resends them unchanged", async () => {
+    const { client, requests } = scriptedClient([
+      { stop_reason: "tool_use", content: [toolUse("t1", "list_classes", {})] },
+      { stop_reason: "tool_use", content: [toolUse("t2", "list_classes", {})] },
+      { stop_reason: "end_turn", content: [text("Done.")] },
+    ]);
+    const history = [{ question: "Hi", answer: "Hello" }];
+    await runStudyAgent("What's next?", { ...scope, history }, { client, runTool: async () => "[]" });
+    expect(requests.map((r) => r.cache_control)).toEqual(Array(3).fill({ type: "ephemeral" }));
+    for (const [i, next] of requests.slice(1).entries()) {
+      const before = requests[i];
+      expect(next.messages.slice(0, before.messages.length)).toEqual(before.messages);
+      expect([next.system, next.tools, next.output_config]).toEqual([before.system, before.tools, before.output_config]);
+    }
+    // The API takes four breakpoints at most, and this one counts as well.
+    const marked = JSON.stringify([requests[2].system, requests[2].tools, requests[2].messages]).split('"cache_control"').length - 1;
+    expect(marked + 1).toBeLessThanOrEqual(4);
   });
 
   it("says so when the request is declined, and gives up quietly when the API fails", async () => {
