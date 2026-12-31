@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
-import { failedReport, type SyncReport } from "@/lib/lms/report";
+import { failedReport, needsNewToken, parseReport, type SyncReport } from "@/lib/lms/report";
 import { LMS_PROVIDER_INFO, type LmsProvider } from "@/lib/lms/providers";
 import { describeSchoologyConnectError, SchoologyApiError, SchoologyClient } from "@/lib/lms/schoology";
 import { syncSchoologyForUser, type SchoologySettings } from "@/lib/lms/schoology-sync";
@@ -26,16 +26,18 @@ export interface ConnectionSummary {
   method: string | null;
   connectedAt: Date;
   lastSyncedAt: Date | null;
+  /** Canvas only: it refused the stored token, so nothing updates until the student pastes a new one. */
+  tokenRefused?: boolean;
 }
 
 /** Every LMS the account is connected to. Once per request. */
 export const getConnections = cache(async (userId: string): Promise<ConnectionSummary[]> => {
   const [canvas, others] = await Promise.all([
-    prisma.canvasAccount.findUnique({ where: { userId }, select: { connectedAt: true, lastSyncedAt: true } }),
+    prisma.canvasAccount.findUnique({ where: { userId }, select: { connectedAt: true, lastSyncedAt: true, lastSyncReport: true } }),
     prisma.lmsConnection.findMany({ where: { userId }, select: { provider: true, method: true, connectedAt: true, lastSyncedAt: true } }),
   ]);
   const list: ConnectionSummary[] = [];
-  if (canvas) list.push({ provider: "canvas", method: null, connectedAt: canvas.connectedAt, lastSyncedAt: canvas.lastSyncedAt });
+  if (canvas) list.push({ provider: "canvas", method: null, connectedAt: canvas.connectedAt, lastSyncedAt: canvas.lastSyncedAt, tokenRefused: needsNewToken(parseReport(canvas.lastSyncReport)) });
   for (const c of others) {
     if (c.provider in LMS_PROVIDER_INFO) {
       list.push({ provider: c.provider as LmsProvider, method: c.method, connectedAt: c.connectedAt, lastSyncedAt: c.lastSyncedAt });

@@ -29,7 +29,9 @@ import { FeatureChooserCard } from "@/components/dashboard/FeatureChooserCard";
 import { ClassTimesCard } from "@/components/dashboard/ClassTimesCard";
 import { CLASS_TIMES_NOT_NOW_COOKIE, asksForClassTimes } from "@/lib/class-times";
 import { after } from "next/server";
-import { refreshCanvasGrades } from "@/lib/grades-server";
+import { CanvasStoppedCard } from "@/components/dashboard/CanvasStoppedCard";
+import { formatPastMoment } from "@/lib/time";
+import { checkCanvasOnOpen } from "@/lib/grades-server";
 import { gradeSlip, SLIP_WINDOW_DAYS } from "@/lib/grades";
 import { weekBounds } from "@/lib/exam-prep";
 import { StudyPlanCard } from "@/components/dashboard/StudyPlanCard";
@@ -145,8 +147,9 @@ export default async function DashboardPage() {
       : Promise.resolve([]),
     getConnections(user.id),
   ]);
-  // Canvas grades change between syncs; refresh them after this page is sent (src/lib/grades-server.ts).
-  if (features.has("grades")) after(() => refreshCanvasGrades(user.id));
+  // After this page is sent: refresh Canvas grades and notice a refused token (src/lib/grades-server.ts).
+  const canvas = connections.find((c) => c.provider === "canvas");
+  if (canvas) after(() => checkCanvasOnOpen(user.id, { recordGrades: features.has("grades") }));
   const reviewByClass = new Map<string, { classId: string; className: string; due: number }>();
   for (const d of dueDecks) {
     if (d._count.cards === 0) continue;
@@ -183,6 +186,11 @@ export default async function DashboardPage() {
   if (classCount === 0) {
     return (
       <AppShell active="/dashboard" userName={user.name ?? user.email}>
+        {canvas?.tokenRefused && (
+          <div className="mb-6">
+            <CanvasStoppedCard />
+          </div>
+        )}
         <FirstClassesCard
           connected={connections.map((c) => c.provider)}
           extensionReady={!!process.env.CHROME_EXTENSION_URL?.trim()}
@@ -230,6 +238,7 @@ export default async function DashboardPage() {
           sections={sections}
           emptyText="Nothing on file right now. New assignments show up here after a sync."
         >
+          {canvas?.tokenRefused && <CanvasStoppedCard />}
           {features.has("risk") && <RiskStatusCard risk={risk} />}
           <WhatNowPanel />
           {!user.featuresChosenAt && !demo && <FeatureChooserCard />}
@@ -259,6 +268,11 @@ export default async function DashboardPage() {
                 Review
                 <ChevronRightIcon className="h-4 w-4" />
               </span>
+            </Link>
+          )}
+          {canvas?.lastSyncedAt && (
+            <Link href="/connect/canvas" className="self-start text-xs text-ink-faint underline-offset-4 hover:underline">
+              Canvas last synced {formatPastMoment(canvas.lastSyncedAt, now, user.timezone)}
             </Link>
           )}
         </TodayBoard>
