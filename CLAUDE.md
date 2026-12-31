@@ -370,6 +370,10 @@ no third-party auth.
     place (`renewCanvasTokenAction`; checked against Canvas first, then it
     syncs). No disconnecting; the address and everything synced stay. The
     same field is under "Access token" on the page at any time.
+    Today says so too (`CanvasStoppedCard`): `checkCanvasOnOpen`
+    (`src/lib/grades-server.ts`, after Today loads, at most every six hours,
+    Grades on or off) marks the report on a 401 and clears it if Canvas later
+    accepts the token. Outages and rate limits never mark it.
 - **Fetching anything a user typed or pasted goes through
   `src/lib/lms/safe-fetch.ts`** (`fetchPublic`, `assertPublicHost`): public
   addresses only, checked when connecting and on every redirect, with size
