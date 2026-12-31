@@ -6,12 +6,15 @@ export interface KeptRecording {
   /** Why it wasn't added, shown with it. */
   message: string;
   elapsedMs: number;
+  /** It stopped because the student opened another page, so nothing has gone wrong and adding it is the first try. */
+  leftPage?: boolean;
 }
 
 // Kept here rather than in the recorder, which forgets everything when the
 // student opens another page or tab of the app. Closing the browser tab still
 // loses these, so the browser asks first.
 let kept: KeptRecording[] = [];
+const listeners = new Set<() => void>();
 
 function warnBeforeClosing(e: Event) {
   e.preventDefault();
@@ -22,14 +25,22 @@ export function keptRecordings(): readonly KeptRecording[] {
   return kept;
 }
 
+/** Calls back whenever a recording is kept or forgotten; returns how to stop. For useSyncExternalStore. */
+export function onKeptRecordingsChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
 export function keepRecording(recording: KeptRecording): void {
   kept = [...kept.filter((r) => r.file !== recording.file), recording];
   window.addEventListener("beforeunload", warnBeforeClosing);
+  listeners.forEach((listener) => listener());
 }
 
 export function forgetRecording(file: File): void {
   kept = kept.filter((r) => r.file !== file);
   if (kept.length === 0) window.removeEventListener("beforeunload", warnBeforeClosing);
+  listeners.forEach((listener) => listener());
 }
 
 const CHECK_TIMEOUT_MS = 3000;

@@ -86,12 +86,20 @@ Rules:
 
   const totalMinutes = steps.reduce((sum, s) => sum + s.estimatedMinutes, 0);
 
-  await prisma.$transaction([
-    ...steps.map((s, i) =>
-      prisma.task.create({ data: { assignmentId, title: s.title, estimatedMinutes: s.estimatedMinutes, order: i } })
-    ),
-    prisma.assignment.update({ where: { id: assignmentId }, data: { estimatedMinutes: totalMinutes } }),
-  ]);
+  // Asked for twice at once (two tabs), both get past the check above. The
+  // lock makes the second wait here, and then see the first one's steps.
+  const saved = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Assignment" WHERE "id" = ${assignmentId} FOR UPDATE`;
+    if ((await tx.task.count({ where: { assignmentId } })) > 0) return false;
+    await tx.task.createMany({
+      data: steps.map((s, i) => ({ assignmentId, title: s.title, estimatedMinutes: s.estimatedMinutes, order: i })),
+    });
+    await tx.assignment.update({ where: { id: assignmentId }, data: { estimatedMinutes: totalMinutes } });
+    return true;
+  });
+  if (!saved) {
+    return { ok: false, message: "This assignment is already broken into steps.", stepCount: 0, usedAi: false };
+  }
 
   revalidatePath("/assignments");
   revalidatePath(`/classes/${assignment.classId}`);

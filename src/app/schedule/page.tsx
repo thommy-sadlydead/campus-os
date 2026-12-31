@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { formatInTimeZone } from "date-fns-tz";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -16,6 +17,8 @@ import { calendarLinksFor } from "@/lib/calendar-feed-server";
 import { featuresFor } from "@/lib/features-server";
 import { CommitmentsCard } from "@/components/schedule/CommitmentsCard";
 import { AvailabilityCard } from "@/components/schedule/AvailabilityCard";
+import { MissingTimesCard } from "@/components/schedule/MissingTimesCard";
+import { classesWithoutTimes, MISSING_TIMES_HIDDEN_COOKIE } from "@/lib/class-times";
 
 function minutesToLabel(min: number): string {
   const h = Math.floor(min / 60);
@@ -244,6 +247,9 @@ export default async function SchedulePage() {
     };
   });
 
+  const classChoices = classes.map((c) => ({ id: c.id, name: c.name, color: c.color }));
+  const missingTimes = (await cookies()).has(MISSING_TIMES_HIDDEN_COOKIE) ? [] : classesWithoutTimes(classChoices, events);
+
   return (
     <AppShell active="/schedule" userName={user.name ?? user.email}>
       <header className="mb-8 flex items-end justify-between gap-4">
@@ -252,7 +258,7 @@ export default async function SchedulePage() {
           <h1 className="mt-1.5 font-display text-[40px] font-bold leading-[1.02] text-ink">Schedule</h1>
         </div>
         {classes.length > 0 && (
-          <ScheduleAddForm classes={classes.map((c) => ({ id: c.id, name: c.name, color: c.color }))} semester={semester} />
+          <ScheduleAddForm classes={classChoices} semester={semester} />
         )}
       </header>
 
@@ -266,7 +272,10 @@ export default async function SchedulePage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="flex flex-col gap-9">
+          <div className="flex min-w-0 flex-col gap-9">
+            {missingTimes.length > 0 && (
+              <MissingTimesCard missing={missingTimes} noneHaveTimes={events.length === 0} classes={classChoices} semester={semester} />
+            )}
             {days.map((day) => (
               <section key={day.key}>
                 <div className="mb-3 flex items-baseline justify-between gap-3">

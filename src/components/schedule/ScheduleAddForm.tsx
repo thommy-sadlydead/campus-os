@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { addScheduleEventAction } from "@/app/classes/[id]/actions";
 import { PlusIcon, XIcon } from "@/components/icons";
+import { orConnectionError } from "@/components/connect/connect-form";
 import { TimeWheel } from "@/components/schedule/TimeWheel";
 import { DayPicker, SemesterDates } from "@/components/schedule/RepeatFields";
 import { meetingTimeProblem, minutesFromTimeField, type MeetingDates } from "@/lib/meetings";
@@ -12,10 +13,13 @@ import { meetingTimeProblem, minutesFromTimeField, type MeetingDates } from "@/l
 export function ScheduleAddForm({
   classes,
   semester,
+  forClass,
 }: {
   classes: Array<{ id: string; name: string; color: number }>;
   /** The dates of the last meeting added with some, to start from. */
   semester: MeetingDates | null;
+  /** Shows a button named for this class instead of "+", and opens on it. */
+  forClass?: { id: string; name: string };
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -36,15 +40,27 @@ export function ScheduleAddForm({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label="Add a meeting time"
-        title="Add a meeting time"
-        className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-ink text-surface transition-transform active:scale-95"
-      >
-        <PlusIcon className="h-5 w-5" />
-      </button>
+      {forClass ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={`Add a meeting time for ${forClass.name}`}
+          className="btn btn-secondary btn-sm max-w-full"
+        >
+          <PlusIcon className="h-3.5 w-3.5 flex-none" />
+          <span className="truncate">{forClass.name}</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Add a meeting time"
+          title="Add a meeting time"
+          className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-ink text-surface transition-transform active:scale-95"
+        >
+          <PlusIcon className="h-5 w-5" />
+        </button>
+      )}
 
       {/* Rendered into <body>, or the floating tab bar would cover the sheet. */}
       {open &&
@@ -66,7 +82,7 @@ export function ScheduleAddForm({
               setError(problem);
               if (problem) return;
               startTransition(async () => {
-                const result = await addScheduleEventAction(classId, fd);
+                const result = await orConnectionError(addScheduleEventAction(classId, fd));
                 if (result.error) {
                   setError(result.error);
                   return;
@@ -91,7 +107,7 @@ export function ScheduleAddForm({
             <div className="mt-5 flex flex-col gap-4">
               <label>
                 <span className="field-label">Class</span>
-                <select name="classId" required className="field">
+                <select name="classId" required defaultValue={forClass?.id ?? ""} className="field">
                   <option value="">Choose a class…</option>
                   {classes.map((c) => (
                     <option key={c.id} value={c.id}>

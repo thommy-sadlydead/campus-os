@@ -63,7 +63,8 @@ export function summarizeReport(report: SyncReport): string {
   if (report.error) return report.error;
   const assignments = report.classes.reduce((sum, c) => sum + c.assignments, 0);
   const problems = report.classes.filter((c) => c.problem).length + report.skipped.length;
-  const base = `Synced ${plural(assignments, "assignment")} across ${plural(report.classes.length, "class", "classes")}.`;
+  // Between terms a school can list courses it hasn't opened yet: "Synced 0 assignments across 0 classes" says nothing.
+  const base = report.classes.length === 0 ? "No classes came in." : `Synced ${plural(assignments, "assignment")} across ${plural(report.classes.length, "class", "classes")}.`;
   return problems > 0 ? `${base} ${plural(problems, "course")} need${problems === 1 ? "s" : ""} a look.` : base;
 }
 

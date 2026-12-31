@@ -501,7 +501,11 @@ no third-party auth.
   failure. The last earlier turn carries a cache breakpoint, since every
   lookup round resends it. `text.ts` holds the pure
   helpers; `tests/study-agent.test.ts` drives the loop with a scripted
-  client. Other AI features make one request on the model picked for the job
+  client. The Server Actions (and making flashcards) return the answer as a promise
+  (`src/lib/assistant-reply.ts`), because the browser runs one action at a
+  time: awaiting it there held back a check-off made meanwhile, and closing
+  the page lost it. Code behind that promise can't call `revalidatePath`
+  (Next.js throws once the action has ended). Other AI features make one request on the model picked for the job
   in `src/lib/ai-models.ts` (Dec 30, 2026): "short" jobs (What now, risk,
   breakdowns, email sorting, matching materials) on Haiku 5.5 with thinking
   off, "writing" jobs (lecture notes, flashcards, syllabus help, OCR) on
@@ -659,7 +663,10 @@ Two known-good workarounds, both used this session:
   Schedule; "Not now" sets the `campusos_times_not_now` cookie for a year;
   any one meeting time ends it. The meeting count isn't even queried once
   the cookie is set. Importing times from a screenshot or a school
-  schedule is not built (it needs AI image reading and a preview step).
+  schedule is not built (it needs AI image reading and a preview step). Schedule lists
+  the classes that still have no time (`MissingTimesCard`), each a button that
+  opens the add form on that class; "Hide" sets
+  `campusos_missing_times_hidden` for four months.
 - **Course names lose their section and term** (`cleanCourseName` in
   `src/lib/lms/course-name.ts`, applied in `applyLmsCourses` on every
   sync, so stored names are tidied the next time each student syncs):

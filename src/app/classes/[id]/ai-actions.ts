@@ -13,6 +13,7 @@ import { formatDueLabel } from "@/lib/time";
 import { featuresFor } from "@/lib/features-server";
 import { revalidatePath } from "next/cache";
 import { SYLLABUS_HELP_SYSTEM, parseSyllabusHelp } from "@/lib/get-help";
+import { REPLY_FAILED, replyLater, type LaterReply } from "@/lib/assistant-reply";
 import { isStudyGuideRequest } from "@/lib/study-guides";
 import { saveAssistantNote, saveStudyGuide, type SavedNote } from "@/lib/study-guides-server";
 
@@ -88,10 +89,19 @@ async function whatsDueNextDeterministic(classId: string, tz: string): Promise<s
 export async function askClassAssistantAction(
   classId: string,
   input: { quickAction?: string; question?: string; history?: unknown }
-): Promise<ClassAssistantResult> {
+): Promise<LaterReply<ClassAssistantResult>> {
   const user = await requireUser();
   const cls = await requireOwnedClass(classId, user.id);
+  return replyLater(answerInClass(user, cls, input), REPLY_FAILED);
+}
 
+/** The answer itself. Runs after the action has ended: see src/lib/assistant-reply.ts. */
+async function answerInClass(
+  user: Awaited<ReturnType<typeof requireUser>>,
+  cls: Awaited<ReturnType<typeof requireOwnedClass>>,
+  input: { quickAction?: string; question?: string; history?: unknown }
+): Promise<ClassAssistantResult> {
+  const classId = cls.id;
   const question = input.quickAction ? QUICK_PROMPTS[input.quickAction] : input.question?.trim();
   if (!question) {
     return { answer: "Ask a question or pick one of the quick actions.", usedAi: false, remember: false };
@@ -201,6 +211,7 @@ export async function saveAnswerAsNoteAction(
       now: new Date(),
       tz: user.timezone,
     });
+    if (savedNote) revalidatePath(`/classes/${savedNote.classId}`);
     return savedNote ? { savedNote } : { error: "Couldn't save that to Notes." };
   } catch (err) {
     console.error("Saving an answer to Notes failed:", err);

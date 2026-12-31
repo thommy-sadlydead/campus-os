@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { toggleWorkItemAction } from "@/app/dashboard/actions";
 import { formatMinutes } from "@/lib/time";
 import { haptic } from "@/lib/native-app";
+import { saveFailed } from "@/lib/save-failed";
 import type { LmsLink } from "@/lib/lms/providers";
 import { ChevronDownIcon, ExternalIcon } from "@/components/icons";
 
@@ -166,16 +167,23 @@ function RowList({ rows, overdue = false }: { rows: TodayRow[]; overdue?: boolea
 function Row({ row, overdue }: { row: TodayRow; overdue: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const [done, setDone] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
   function complete() {
     if (done) return;
     setDone(true);
+    setError(null);
     haptic("light");
     // The strike and fade play first; the action then refreshes the list.
     startTransition(async () => {
       await new Promise((r) => setTimeout(r, 350));
-      await toggleWorkItemAction(row.kind, row.id);
+      try {
+        await toggleWorkItemAction(row.kind, row.id, true);
+      } catch (err) {
+        setError(saveFailed(err));
+        setDone(false);
+      }
     });
   }
 
@@ -220,6 +228,11 @@ function Row({ row, overdue }: { row: TodayRow; overdue: boolean }) {
             {row.estimatedMinutes != null && <span className="tabular-nums"> · {formatMinutes(row.estimatedMinutes)}</span>}
           </span>
         </button>
+        {error && (
+          <p role="alert" className="mt-1 text-[13px] text-danger">
+            {error}
+          </p>
+        )}
         {/* Opens with a short spring: grid rows 0fr → 1fr. */}
         <div
           className="grid transition-[grid-template-rows] duration-200"

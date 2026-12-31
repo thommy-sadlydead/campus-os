@@ -14,6 +14,7 @@ const server = http.createServer((req, res) => {
   if (req.url === "/same") return res.writeHead(302, { location: "/file" }).end();
   if (req.url === "/other-site") return res.writeHead(302, { location: `http://127.0.0.1:${port}/file` }).end();
   if (req.url === "/private") return res.writeHead(302, { location: "http://10.0.0.1/file" }).end();
+  if (req.url === "/token-only") return res.writeHead(req.headers.authorization === "Bearer t" ? 200 : 401).end("file text");
   if (req.url === "/error") return res.writeHead(403, { link: '<https://x.example/2>; rel="next"' }).end('{"errors":[]}');
   if (req.url === "/big") return res.end("x".repeat(5000));
   res.end(req.url?.startsWith("/api/") ? "[]" : "file text");
@@ -34,9 +35,9 @@ describe("Canvas requests only reach public addresses", () => {
   it("refuses an API address or a file link that isn't public, without calling it", async () => {
     await expect(fetchActiveCourses({ baseUrl: `https://127.0.0.1:${port}`, token: "t" })).rejects.toMatchObject({ code: "not-public" });
     await expect(fetchActiveCourses({ baseUrl: `https://localhost:${port}`, token: "t" })).rejects.toMatchObject({ code: "not-public" });
-    await expect(downloadCanvasFile(file(`https://127.0.0.1:${port}/file`))).rejects.toThrow("Couldn't download");
-    await expect(downloadCanvasFile(file(`https://[::ffff:127.0.0.1]:${port}/file`))).rejects.toThrow("Couldn't download");
-    await expect(downloadCanvasFile(file(`http://127.0.0.1:${port}/file`))).rejects.toThrow("Couldn't download");
+    await expect(downloadCanvasFile({ baseUrl: `https://127.0.0.1:${port}`, token: "t" }, file(`https://127.0.0.1:${port}/file`))).rejects.toThrow("Couldn't download");
+    await expect(downloadCanvasFile({ baseUrl: `https://127.0.0.1:${port}`, token: "t" }, file(`https://[::ffff:127.0.0.1]:${port}/file`))).rejects.toThrow("Couldn't download");
+    await expect(downloadCanvasFile({ baseUrl: `https://127.0.0.1:${port}`, token: "t" }, file(`http://127.0.0.1:${port}/file`))).rejects.toThrow("Couldn't download");
     expect(seen).toEqual([]);
   });
 
@@ -65,6 +66,21 @@ describe("fetchPublicResponse", () => {
     const res = await fetchPublicResponse(`http://localhost:${port}/error`, options);
     expect([res.status, res.headers.get("link")]).toEqual([403, '<https://x.example/2>; rel="next"']);
     await expect(fetchPublicResponse(`http://localhost:${port}/big`, options)).rejects.toMatchObject({ code: "too-large" });
+  });
+});
+
+describe("downloadCanvasFile", () => {
+  beforeEach(() => vi.stubEnv("LMS_ALLOW_LOCAL_URLS", "1"));
+  const cfg = () => ({ baseUrl: `http://localhost:${port}/`, token: "t" });
+
+  it("signs in to download from the student's own Canvas", async () => {
+    expect((await downloadCanvasFile(cfg(), file(`http://localhost:${port}/token-only`))).toString()).toBe("file text");
+  });
+
+  it("never sends the token to a file link on another address", async () => {
+    await downloadCanvasFile(cfg(), file(`http://127.0.0.1:${port}/file`));
+    await downloadCanvasFile(cfg(), file(`http://localhost:${port}/other-site`));
+    expect(seen.map((s) => s.authorization)).toEqual([undefined, "Bearer t", undefined]);
   });
 });
 

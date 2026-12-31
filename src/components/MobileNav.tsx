@@ -63,13 +63,24 @@ export function MobileNav({
 
   // A floating black pill (white in dark mode): the active tab is a filled
   // pill with its icon and label, the others are icons only. Record sits
-  // raised above the middle as a 64px circle.
-  const tabClass = (isActive: boolean) =>
-    `flex h-11 items-center justify-center gap-1.5 rounded-full text-[13px] font-semibold transition-[background-color,color,padding] duration-200 ${
-      isActive ? "bg-ink px-4 text-surface" : "w-11 text-ink-soft hover:text-ink"
-    }`;
+  // raised above the middle as a 64px circle. With it there, every tab gets
+  // the same width and the label goes under the icon: a label beside the
+  // icon widened one side and slid a tab under the button.
+  const tabClass = (isActive: boolean) => {
+    const shape = record
+      ? `w-full flex-col ${isActive ? "bg-ink text-[10px] leading-none tracking-tight text-surface" : "text-ink-soft hover:text-ink"} gap-0.5`
+      : `gap-1.5 text-[13px] ${isActive ? "bg-ink px-4 text-surface" : "w-11 text-ink-soft hover:text-ink"}`;
+    // Less rounding under an icon, so a long label stays inside its pill.
+    return `flex h-11 items-center justify-center ${record ? "rounded-2xl" : "rounded-full"} font-semibold transition-[background-color,color,padding] duration-200 ${shape}`;
+  };
+  // Two tabs on each side of Record, all the same width.
+  const itemClass = record ? "flex min-w-0 flex-1 justify-center" : undefined;
   const iconClass = "h-[21px] w-[21px] flex-none";
-  const label = (isActive: boolean, text: string) => (isActive ? <span>{text}</span> : <span className="sr-only">{text}</span>);
+  // Without Record there are five tabs, and on the narrowest phones there's no
+  // room for a label beside the icon: "More" was pushed out of the bar.
+  const label = (isActive: boolean, text: string) => (
+    <span className={isActive ? (record ? undefined : "max-[374px]:sr-only") : "sr-only"}>{text}</span>
+  );
 
   const [today, classes, schedule] = TABS;
   const third = record
@@ -80,7 +91,7 @@ export function MobileNav({
     <>
       <nav
         aria-label="Main"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-5 max-[374px]:px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden"
       >
         <div className="pointer-events-auto relative mx-auto max-w-md">
           {record && (
@@ -93,9 +104,9 @@ export function MobileNav({
               <MicIcon className="h-[26px] w-[26px]" />
             </ShellLink>
           )}
-          <ul className="theme-inverse flex items-center justify-between rounded-full p-1.5 shadow-pop">
+          <ul className="theme-inverse flex items-center justify-between rounded-full p-1.5 shadow-pop max-[374px]:p-1">
             {[today, classes].map(({ href, label: text, Icon }) => (
-              <li key={href}>
+              <li key={href} className={itemClass}>
                 <ShellLink href={href} className={tabClass(active === href)} aria-current={active === href ? "page" : undefined}>
                   <Icon className={iconClass} />
                   {label(active === href, text)}
@@ -103,7 +114,7 @@ export function MobileNav({
               </li>
             ))}
             {record ? (
-              <li aria-hidden className="w-16 flex-none" />
+              <li aria-hidden className="w-[72px] flex-none" />
             ) : (
               third && (
                 <li>
@@ -114,7 +125,7 @@ export function MobileNav({
                 </li>
               )
             )}
-            <li>
+            <li className={itemClass}>
               <ShellLink
                 href={schedule.href}
                 className={tabClass(active === schedule.href)}
@@ -124,7 +135,7 @@ export function MobileNav({
                 {label(active === schedule.href, schedule.label)}
               </ShellLink>
             </li>
-            <li>
+            <li className={itemClass}>
               <button
                 type="button"
                 onClick={() => setMoreOpen(true)}

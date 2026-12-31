@@ -1,5 +1,4 @@
 import "server-only";
-import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { ASSISTANT_NOTE_SOURCE, STUDY_GUIDES_SECTION_NAME, savedNoteBody, savedNoteTitle, type SavedNote } from "@/lib/study-guides";
 
@@ -38,7 +37,8 @@ async function studyGuidesSectionId(classId: string): Promise<string> {
  * Saves `answer` at the top of the class's study guides. Returns null when
  * the class isn't this student's (the class id can come from the browser,
  * or from the assistant's lookups) or there's nothing to save. Throws if
- * the database does; callers catch it.
+ * the database does; callers catch it, and refresh the class's page
+ * themselves (a study guide is saved where revalidatePath isn't allowed).
  */
 export async function saveAssistantNote(
   userId: string,
@@ -62,7 +62,6 @@ export async function saveAssistantNote(
     },
     select: { id: true, title: true },
   });
-  revalidatePath(`/classes/${classId}`);
   return { ...created, classId };
 }
 

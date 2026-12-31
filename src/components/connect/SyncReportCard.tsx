@@ -47,7 +47,9 @@ export function SyncReportCard({
         <p className="mt-4 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{report.error}</p>
       ) : report.classes.length === 0 ? (
         <p className="mt-4 text-sm text-ink-soft">
-          {lmsName} didn&apos;t list any current courses for this account.
+          {report.skipped.length > 0
+            ? "No classes came in this time. The reason is under Not synced."
+            : `${lmsName} didn't list any current courses for this account.`}
         </p>
       ) : (
         <ul className="mt-4 flex flex-col divide-y divide-border-soft border-t border-border-soft">
