@@ -7,7 +7,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import { formatDueLabel, formatPastMoment } from "@/lib/time";
 import { assignmentStatusLabel } from "@/lib/assignment-status";
 import { classMaterialTypeLabel } from "@/lib/lecture-notes";
-import { stripHtml } from "@/lib/text";
+import { hasHtmlTag, stripHtml } from "@/lib/text";
 import { capText, rankSearchResults, readChunk, searchTerms, type SearchCandidate } from "@/lib/study-agent/text";
 import { ASSISTANT_NOTE_SOURCE } from "@/lib/study-guides";
 
@@ -181,7 +181,7 @@ function due(at: Date | null, scope: StudyScope) {
 
 function plain(text: string | null): string | null {
   if (!text) return null;
-  return /<[a-z][\s\S]*>/i.test(text) ? stripHtml(text) : text;
+  return hasHtmlTag(text) ? stripHtml(text) : text;
 }
 
 const handlers: { [K in StudyToolName]: (input: z.infer<(typeof inputs)[K]>, scope: StudyScope) => Promise<unknown> } = {

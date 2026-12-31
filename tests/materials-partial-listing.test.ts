@@ -40,7 +40,7 @@ function fakePrisma(imported: string[]) {
 
 async function sync(prisma: PrismaClient, source: MaterialsSource) {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const [course] = await advanceMaterialSync(prisma, source, "user-1", { readScansWithAi: false });
+  const [course] = await advanceMaterialSync(prisma, source, "user-1", { readScansWithAi: false, userId: "user-1" });
   return course;
 }
 

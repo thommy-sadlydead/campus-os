@@ -28,7 +28,7 @@ describe("a class that was never queued for materials", () => {
       ]),
       source,
       "user-1",
-      { readScansWithAi: false }
+      { readScansWithAi: false, userId: "user-1" }
     );
     expect(progress.map((p) => [p.className, p.status])).toEqual([
       ["Microeconomics", NOT_FETCHED],
@@ -57,7 +57,7 @@ describe("a hidden class", () => {
     } as unknown as PrismaClient;
 
     // `source` has no discover(), so starting on the hidden class would fail it.
-    const progress = await advanceMaterialSync(prisma, source, "user-1", { readScansWithAi: false });
+    const progress = await advanceMaterialSync(prisma, source, "user-1", { readScansWithAi: false, userId: "user-1" });
     expect(progress.map((p) => p.className)).toEqual(["Spring Biology"]);
     await queueCourseMaterialSync(prisma, "user-1", "canvas");
     expect(queued).toEqual(["new"]);

@@ -35,6 +35,9 @@ export const RATE_LIMITS = {
   // breakdowns. Questions to the AI helper also have their own, lower limit
   // (src/lib/question-limit.ts).
   ai: { limit: 200, windowMs: DAY },
+  // Scanned PDFs read by AI during a materials sync, whichever LMS they came
+  // from. One over the limit is stored as not read yet; a later sync tries it.
+  scan: { limit: 40, windowMs: DAY },
   // Refreshing Canvas grades after Today loads (src/lib/grades-server.ts):
   // once every six hours at most, per account.
   gradesRefresh: { limit: 1, windowMs: 6 * 60 * MINUTE },
@@ -45,6 +48,9 @@ export const RATE_LIMITS = {
   extensionPair: { limit: 20, windowMs: 15 * MINUTE },
   extensionPairIp: { limit: 100, windowMs: 15 * MINUTE },
   extensionUpload: { limit: 4000, windowMs: DAY },
+  // Course lists and file lists the extension sends, per account: one, and
+  // one per course, each sync.
+  extensionLists: { limit: 1000, windowMs: DAY },
   // New lectures (each one means an AssemblyAI transcription and a long
   // note-generation call), plus audio upload tokens as a backstop for
   // uploads that never become a lecture.

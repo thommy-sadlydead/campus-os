@@ -269,6 +269,24 @@ async function firstTimeThisRun(classId: string, provider: ExtensionProvider, re
   return !row || !startedAt || !row.lastSyncedAt || row.lastSyncedAt < startedAt || row.syncStatus === "MISSING";
 }
 
+/**
+ * The most parts of unfinished files kept for one account. The extension
+ * sends six files at once, at most eight parts each; the rest is room for
+ * files a sync stopped in the middle of.
+ */
+export const MAX_WAITING_PARTS = 100;
+
+/** Keeps the newest MAX_WAITING_PARTS of an account's unfinished file parts. */
+async function dropOldestParts(userId: string): Promise<void> {
+  const old = await prisma.extensionUploadPart.findMany({
+    where: { userId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: MAX_WAITING_PARTS,
+    select: { id: true },
+  });
+  if (old.length > 0) await prisma.extensionUploadPart.deleteMany({ where: { id: { in: old.map((p) => p.id) } } });
+}
+
 export type UploadResult = { status: "part-saved" } | { status: "synced" | "failed"; message?: string } | { error: string; code: 400 | 404 };
 
 /**
@@ -290,12 +308,13 @@ export async function ingestUpload(user: User, header: UploadHeader, body: Buffe
       create: { userId: user.id, uploadId, part: header.part, data: body },
       update: { data: body },
     });
+    await dropOldestParts(user.id);
+    if ((await prisma.extensionUploadPart.count({ where: { uploadId, userId: user.id } })) < header.parts) return { status: "part-saved" };
     const parts = await prisma.extensionUploadPart.findMany({
       where: { uploadId, userId: user.id },
       orderBy: { part: "asc" },
-      select: { part: true, data: true },
+      select: { data: true },
     });
-    if (parts.length < header.parts) return { status: "part-saved" };
     buffer = Buffer.concat(parts.map((p) => Buffer.from(p.data)));
     await prisma.extensionUploadPart.deleteMany({ where: { uploadId, userId: user.id } });
   }
@@ -347,7 +366,10 @@ export async function ingestUpload(user: User, header: UploadHeader, body: Buffe
     });
   }
   try {
-    const content = await readDocumentText(buffer, resource.contentType || "", resource.filename, { readScansWithAi: hasAiConsent(user) });
+    const content = await readDocumentText(buffer, resource.contentType || "", resource.filename, {
+      readScansWithAi: hasAiConsent(user),
+      userId: user.id,
+    });
     return finishResource(user, header.provider, cls.id, cls.syncState.startedAt, resource, {
       title: resource.title,
       content,

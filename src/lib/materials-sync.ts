@@ -23,6 +23,7 @@ import {
 import { LMS_PROVIDER_INFO } from "./lms/providers";
 import { extractDocumentText } from "./office-text";
 import { ocrPdf } from "./pdf-ocr";
+import { RATE_LIMITS, claimRateLimit, releaseRateLimit } from "./rate-limit";
 import { MAX_MATERIAL_TITLE_LENGTH, MAX_MATERIAL_CONTENT_LENGTH } from "./lecture-notes";
 import { NOT_FETCHED } from "./material-sync-progress";
 
@@ -34,6 +35,8 @@ export type MaterialsProvider = "canvas" | "schoology" | "brightspace" | "blackb
 /** Whether a scanned PDF may be sent to Claude to read (the student allowed AI features). */
 export interface MaterialSyncOptions {
   readScansWithAi: boolean;
+  /** Whose sync it is: scans read by AI count toward this account's daily limit. */
+  userId: string;
 }
 
 export interface MaterialsSource {
@@ -171,7 +174,19 @@ export async function readDocumentText(
     if (!options.readScansWithAi) {
       throw new Error("This PDF is a scan. Reading scans uses AI, which is turned off in Account.");
     }
-    content = await ocrPdf(buffer);
+    const claim = await claimRateLimit(`scan:${options.userId}`, RATE_LIMITS.scan);
+    if (!claim) {
+      throw new Error(
+        `This PDF is a scan, and up to ${RATE_LIMITS.scan.limit} scans can be read in 24 hours. Sync again tomorrow to read it.`
+      );
+    }
+    try {
+      content = await ocrPdf(buffer);
+    } catch (err) {
+      // The AI service refused or was down, so nothing was read.
+      await releaseRateLimit(claim);
+      throw err;
+    }
   }
 
   if (content === null || content.trim().length < 20) {

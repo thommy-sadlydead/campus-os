@@ -63,7 +63,7 @@ function lockedCourse(locked: string[], readable: string[] = []) {
 /** Polls like MaterialSyncPanel until the course settles, giving up after `max` polls. */
 async function pollUntilSettled(prisma: PrismaClient, source: MaterialsSource, max = 12) {
   for (let polls = 1; polls <= max; polls++) {
-    const [course] = await advanceMaterialSync(prisma, source, "user-1", { readScansWithAi: false });
+    const [course] = await advanceMaterialSync(prisma, source, "user-1", { readScansWithAi: false, userId: "user-1" });
     if (["READY", "PARTIAL", "FAILED"].includes(course.status)) return { polls, course };
   }
   throw new Error(`Still syncing after ${max} polls`);

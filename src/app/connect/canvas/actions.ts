@@ -214,6 +214,7 @@ export async function continueCanvasMaterialSyncAction(): Promise<CourseSyncProg
   const cfg: CanvasConfig = { baseUrl: account.baseUrl, token: decryptSecret(account.accessTokenEnc) };
   const progress = await advanceMaterialSync(prisma, canvasMaterialsSource(cfg), user.id, {
     readScansWithAi: hasAiConsent(user),
+    userId: user.id,
   });
   // So a class page opened after (or during) a sync shows newly-imported
   // materials right away instead of a stale cached render.

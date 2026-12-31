@@ -33,14 +33,32 @@ export function decodeHtmlEntities(text: string): string {
   });
 }
 
+/**
+ * Runs `edit` on the part of the text that can hold tags: everything up to
+ * the last ">". A pattern like /<[^>]+>/ looks through the whole rest of the
+ * text at every "<" when no ">" is left, so a file made of nothing but "<"
+ * would take minutes to read. What's after the last ">" has no tags in it.
+ */
+function onTags(text: string, edit: (tagged: string) => string): string {
+  const end = text.lastIndexOf(">") + 1;
+  return edit(text.slice(0, end)) + text.slice(end);
+}
+
+/** Whether there's any HTML tag in the text. */
+export function hasHtmlTag(text: string): boolean {
+  return /<[a-z]/i.test(text.slice(0, text.lastIndexOf(">") + 1));
+}
+
 export function stripHtml(html: string): string {
-  return html
-    // Block-level tags become line breaks so paragraphs/list items don't
-    // run together into one wall of text.
-    .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<li[^>]*>/gi, "- ")
-    .replace(/<[^>]+>/g, "")
+  return onTags(html, (tagged) =>
+    tagged
+      // Block-level tags become line breaks so paragraphs/list items don't
+      // run together into one wall of text.
+      .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<li[^>]*>/gi, "- ")
+      .replace(/<[^>]+>/g, "")
+  )
     .replace(/&[a-z#0-9]+;/gi, decodeHtmlEntities)
     .replace(/[ \t]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
@@ -56,7 +74,42 @@ export function stripHtml(html: string): string {
 // the content of things like <script>). Used for class materials added by
 // link (see addClassMaterialFromUrlAction): strips those blocks entirely
 // first, then reuses stripHtml for the rest.
-const NOISE_BLOCK_PATTERN = /<(script|style|noscript|nav|header|footer|aside|form)[^>]*>[\s\S]*?<\/\1>/gi;
+const NOISE_OPENING = /<(script|style|noscript|nav|header|footer|aside|form)/gi;
+
+/**
+ * Replaces each of those blocks, from its opening tag to the first closing
+ * tag of the same name, with a space. One that never closes is left alone.
+ * Walks the text once instead of using one pattern, which would search to
+ * the end again for every tag that never closes.
+ */
+function withoutNoiseBlocks(html: string): string {
+  const closings = new Map<string, { pattern: RegExp; at: number }>();
+  /** Where the next closing tag of this name after `from` starts, or Infinity. */
+  const closingAfter = (name: string, from: number) => {
+    let closing = closings.get(name);
+    if (!closing) closings.set(name, (closing = { pattern: new RegExp(`</${name}>`, "gi"), at: -1 }));
+    if (closing.at < from) {
+      closing.pattern.lastIndex = from;
+      closing.at = closing.pattern.exec(html)?.index ?? Infinity;
+    }
+    return closing.at;
+  };
+
+  let kept = "";
+  let copiedTo = 0;
+  let tagEnd = -1;
+  for (const opening of html.matchAll(NOISE_OPENING)) {
+    if (opening.index < copiedTo) continue;
+    if (tagEnd < opening.index) tagEnd = html.indexOf(">", opening.index);
+    if (tagEnd === -1) break;
+    const name = opening[1].toLowerCase();
+    const closing = closingAfter(name, tagEnd + 1);
+    if (closing === Infinity) continue;
+    kept += html.slice(copiedTo, opening.index) + " ";
+    copiedTo = closing + `</${name}>`.length;
+  }
+  return kept + html.slice(copiedTo);
+}
 
 export function htmlToReadableText(html: string): string {
   // Real pages nest content much deeper than Canvas's flat rich-text HTML
@@ -66,14 +119,18 @@ export function htmlToReadableText(html: string): string {
   // become empty only after its later per-line trim — so runs of blank
   // lines survive. One more collapse pass after stripHtml cleans those up
   // without changing stripHtml's existing Canvas-description behavior.
-  return stripHtml(html.replace(NOISE_BLOCK_PATTERN, " "))
+  return stripHtml(withoutNoiseBlocks(html))
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
 export function extractHtmlTitle(html: string): string | null {
-  const match = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  if (!match) return null;
-  const decoded = decodeHtmlEntities(match[1]).trim();
+  const opening = html.search(/<title/i);
+  const start = opening === -1 ? 0 : html.indexOf(">", opening) + 1;
+  if (start === 0) return null;
+  const rest = html.slice(start);
+  const end = rest.search(/<\/title>/i);
+  if (end === -1) return null;
+  const decoded = decodeHtmlEntities(rest.slice(0, end)).trim();
   return decoded || null;
 }

@@ -67,7 +67,7 @@ export async function continueSchoologyMaterialSyncAction(): Promise<CourseSyncP
   const user = await requireUser();
   const source = await schoologySource(user.id);
   if (!source) return [];
-  const progress = await advanceMaterialSync(prisma, source, user.id, { readScansWithAi: hasAiConsent(user) });
+  const progress = await advanceMaterialSync(prisma, source, user.id, { readScansWithAi: hasAiConsent(user), userId: user.id });
   revalidatePath("/classes");
   return progress;
 }

@@ -110,6 +110,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     return "error" in result ? json(result.code, { error: result.error }) : json(200, result);
   }
 
+  if ((action === "courses" || action === "materials") && !(await consumeRateLimit(`extension-lists:${user.id}`, RATE_LIMITS.extensionLists))) {
+    return json(429, { error: "That's a lot of syncs for one day. Try again tomorrow." });
+  }
   let body: unknown;
   try {
     body = await readJson(request);
