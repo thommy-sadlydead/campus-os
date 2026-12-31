@@ -166,6 +166,18 @@ async function canvasGetAllPages<T>(cfg: CanvasConfig, path: string): Promise<T[
   return results;
 }
 
+const STAFF_ENROLLMENTS = new Set(["teacher", "ta", "designer"]);
+
+/**
+ * The student only teaches, assists with or designs this course, so its
+ * files can be about other students and it isn't imported. Canvas doesn't
+ * always list the roles; a course with none listed counts as taken.
+ */
+export function isStaffOnlyCourse(course: CanvasCourse): boolean {
+  const roles = course.enrollments ?? [];
+  return roles.length > 0 && roles.every((e) => STAFF_ENROLLMENTS.has(e.type ?? ""));
+}
+
 export async function fetchActiveCourses(cfg: CanvasConfig): Promise<CanvasCourse[]> {
   return canvasGetAllPages<CanvasCourse>(cfg, "/api/v1/courses?enrollment_state=active&include[]=total_scores");
 }

@@ -342,10 +342,12 @@ const IN_FLIGHT_STATUSES = new Set(["DISCOVERING", "DOWNLOADING"]);
 export async function queueCourseMaterialSync(
   prisma: PrismaClient,
   userId: string,
-  provider: MaterialsProvider
+  provider: MaterialsProvider,
+  /** LMS course ids to leave alone. */
+  exclude: string[] = []
 ): Promise<void> {
   const classes = await prisma.class.findMany({
-    where: { userId, lmsProvider: provider, lmsCourseId: { not: null }, archived: false },
+    where: { userId, lmsProvider: provider, lmsCourseId: { not: null, notIn: exclude }, archived: false },
     select: { id: true, syncState: { select: { status: true } } },
   });
 

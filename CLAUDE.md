@@ -317,6 +317,10 @@ no third-party auth.
   - One course failing must not stop the rest: each course is fetched and
     written on its own, and a course whose assignments couldn't load keeps
     what's stored (`assignments: null`) and says why in the report.
+- **Only courses the student takes** (`isStaffOnlyCourse`, `canvas.ts`):
+  a course where every listed Canvas role is teacher, ta or designer isn't
+  synced or queued for files. No listed role counts as taken. Nothing
+  already stored is deleted. Canvas token connections only.
 - **Canvas**: `canvas.ts` (REST client: pagination via `Link` header,
   retry/backoff on 429/5xx, never on 401/403/404) → `canvas-sync.ts`
   (turns Canvas courses, assignments and calendar exams into

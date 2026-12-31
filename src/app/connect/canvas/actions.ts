@@ -9,7 +9,9 @@ import {
   describeCanvasConnectError,
   describeCanvasSyncError,
   fetchActiveCourses,
+  isStaffOnlyCourse,
   type CanvasConfig,
+  type CanvasCourse,
 } from "@/lib/canvas";
 import { syncCanvasForUser } from "@/lib/canvas-sync";
 import { gradesOn } from "@/lib/grade-records";
@@ -21,6 +23,8 @@ import { consumeRateLimit, RATE_LIMITS, SYNC_LIMIT_MESSAGE } from "@/lib/rate-li
 import { assertPublicHost, SafeFetchError } from "@/lib/lms/safe-fetch";
 
 export type { CourseSyncProgress };
+
+const staffOnlyIds = (courses: CanvasCourse[]) => courses.filter(isStaffOnlyCourse).map((c) => String(c.id));
 
 function revalidateSyncedPages() {
   revalidatePath("/connect/canvas");
@@ -72,8 +76,9 @@ export async function connectCanvasAction(
   // Verify the token actually works before saving anything — a typo'd URL
   // or an expired/revoked token should fail right here with a clear
   // message, not get saved and only fail later on the first "Sync now".
+  let staffOnly: string[];
   try {
-    await fetchActiveCourses(cfg);
+    staffOnly = staffOnlyIds(await fetchActiveCourses(cfg));
   } catch (err) {
     console.error("Canvas connect check failed:", err);
     return { error: describeCanvasConnectError(err), baseUrl };
@@ -98,7 +103,7 @@ export async function connectCanvasAction(
     // immediately and doesn't block the connect request. The client starts
     // polling continueCanvasMaterialSyncAction right after connect
     // succeeds (see MaterialSyncPanel) to actually advance it.
-    await queueCourseMaterialSync(prisma, user.id, "canvas").catch((err) =>
+    await queueCourseMaterialSync(prisma, user.id, "canvas", staffOnly).catch((err) =>
       console.error("Canvas materials couldn't be queued:", err)
     );
   }
@@ -195,7 +200,14 @@ export async function startCanvasMaterialSyncAction(): Promise<{ error?: string 
   const account = await prisma.canvasAccount.findUnique({ where: { userId: user.id } });
   if (!account) return { error: "No Canvas account connected." };
 
-  await queueCourseMaterialSync(prisma, user.id, "canvas");
+  let staffOnly: string[];
+  try {
+    staffOnly = staffOnlyIds(await fetchActiveCourses({ baseUrl: account.baseUrl, token: savedCanvasToken(account.accessTokenEnc) }));
+  } catch (err) {
+    console.error("Canvas courses couldn't be listed:", err);
+    return { error: describeCanvasSyncError(err) };
+  }
+  await queueCourseMaterialSync(prisma, user.id, "canvas", staffOnly);
   revalidatePath("/connect/canvas");
   return {};
 }

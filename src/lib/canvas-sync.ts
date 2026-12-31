@@ -23,6 +23,7 @@ import {
   fetchCourseAssignments,
   fetchCourseCalendarEvents,
   fetchPendingCourses,
+  isStaffOnlyCourse,
   type CanvasAssignment,
   type CanvasCalendarEvent,
   type CanvasConfig,
@@ -96,9 +97,17 @@ export async function syncCanvasForUser(
   const report = emptyReport("canvas", now);
   const courses = await fetchActiveCourses(cfg);
 
-  const open = courses.filter((c) => c.name && !c.access_restricted_by_date);
+  const staffOnly = courses.filter(isStaffOnlyCourse);
+  const open = courses.filter((c) => c.name && !c.access_restricted_by_date && !staffOnly.includes(c));
   for (const course of courses) {
     if (open.includes(course)) continue;
+    if (staffOnly.includes(course)) {
+      report.skipped.push({
+        name: course.name || course.course_code || `Canvas course ${course.id}`,
+        reason: "Canvas lists you as a teacher, assistant or designer here. Campus OS only brings in courses you're taking.",
+      });
+      continue;
+    }
     report.skipped.push({
       name: course.name || course.course_code || `Canvas course ${course.id}`,
       reason: "Canvas isn't showing this course to students right now. It usually opens when the term starts.",
@@ -115,6 +124,13 @@ export async function syncCanvasForUser(
     }
   } catch (err) {
     console.error("Canvas pending courses couldn't be loaded:", err);
+  }
+
+  // One imported before this rule: stop fetching its files. What's already here stays.
+  if (staffOnly.length > 0) {
+    await prisma.materialSyncState.deleteMany({
+      where: { class: { userId, lmsProvider: "canvas", lmsCourseId: { in: staffOnly.map((c) => String(c.id)) } } },
+    });
   }
 
   const calendarExams = await calendarExamsByCourse(cfg, open.map((c) => c.id), now);
