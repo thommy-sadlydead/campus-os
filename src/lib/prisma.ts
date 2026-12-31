@@ -1,3 +1,4 @@
+import { storableArgs } from "./storable";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
@@ -23,7 +24,9 @@ function createClient(): PrismaClient {
   // Node would treat it as an uncaught error. The pool replaces it on the
   // next query.
   pool.on("error", (err) => console.warn("Idle database connection closed:", err.message));
-  const client = new PrismaClient({ adapter: new PrismaPg(pool) });
+  const client = new PrismaClient({ adapter: new PrismaPg(pool) }).$extends({
+    query: { $allModels: { $allOperations: ({ args, query }) => query(storableArgs(args)) } },
+  });
   // A query extension doesn't change any call's shape, so the client keeps
   // its plain type for the helpers that take a PrismaClient.
   return client.$extends({

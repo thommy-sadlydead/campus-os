@@ -101,4 +101,33 @@ describe("a course with files that can't be read", () => {
     expect(course).toMatchObject({ status: "READY", resourcesDone: 7, resourcesFailed: 0 });
     expect(Object.values(tries)).toEqual(Array(7).fill(2));
   });
+
+  it("writes down a file that couldn't be saved, instead of trying it forever", async () => {
+    const { prisma, materials } = fakePrisma();
+    const { source } = lockedCourse([], ids("bad", 7));
+    let tries = 0;
+    const failing: MaterialsSource = {
+      ...source,
+      processOne: async () => {
+        tries++;
+        throw new Error("the database refused it");
+      },
+    };
+    const { course } = await pollUntilSettled(prisma, failing);
+    expect(course).toMatchObject({ status: "PARTIAL", resourcesFailed: 7 });
+    expect(tries).toBe(7);
+    expect([...materials.values()][0].syncError).toBe("Campus OS couldn't save this file.");
+  });
+
+  it("saves text without the null characters Postgres refuses", async () => {
+    const { prisma, materials } = fakePrisma();
+    await upsertMaterial(prisma, "canvas", "class-1", file("a"), {
+      title: "Week\u0000 1",
+      content: "Enzymes\u0000 speed up reactions.",
+      materialType: "BOOK",
+      syncStatus: "READY",
+      lmsUpdatedAt: null,
+    });
+    expect(materials.get("a")).toMatchObject({ title: "Week 1", content: "Enzymes speed up reactions." });
+  });
 });
