@@ -15,6 +15,10 @@ export const ALLOWED_AUDIO_CONTENT_TYPES = ["audio/*"];
 // backstop against something absurd being uploaded.
 export const MAX_AUDIO_BYTES = 500 * 1024 * 1024;
 
+// How much of one recording gets transcribed. The notes read about the first
+// 3 hours of a transcript (MAX_TRANSCRIPT_CHARS), so they lose nothing to this.
+export const MAX_LECTURE_HOURS = 4;
+
 export function isAllowedAudioType(contentType: string): boolean {
   return contentType.startsWith("audio/");
 }

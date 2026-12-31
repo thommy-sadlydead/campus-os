@@ -3,9 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { PluginListenerHandle } from "@capacitor/core";
 import { haptic, hasNativePlugin, NativeRecorder, nativeDevice, nativeErrorCode, readInboxFile, SharedInbox } from "@/lib/native-app";
+import { checkLectureLimitAction } from "@/app/classes/[id]/lecture-actions";
 import { saveLectureAudio } from "./save-lecture-audio";
+import { forgetRecording, keepRecording, keptRecordings, whyNotRecord } from "./recording-safety";
 import { INBOX_CHANGED_EVENT } from "./NativeInbox";
 import { MicIcon } from "@/components/icons";
+import { MAX_LECTURE_HOURS } from "@/lib/lecture-notes";
 
 type Phase = "idle" | "starting" | "recording" | "paused" | "saving" | "failed";
 
@@ -35,7 +38,8 @@ function formatElapsed(ms: number): string {
  * screen awake while recording (a locked phone stops a web page's
  * microphone), warns before leaving mid-recording, and never throws a
  * recording away: if the upload fails, it can be retried or saved to the
- * device.
+ * device, and it's still here after a visit to another page of the app
+ * (recording-safety.ts).
  *
  * In the iPhone app it records natively instead (NativeRecorder), which
  * keeps going with the screen locked or another app open. The recording
@@ -108,6 +112,21 @@ export function LectureRecorder({
     titleRef.current = title;
     classIdRef.current = classId;
   });
+
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    // A recording this class refused earlier is still waiting.
+    const waiting = keptRecordings().find((r) => r.classId === classIdRef.current);
+    if (waiting) {
+      setTitle(waiting.title);
+      setElapsedMs(waiting.elapsedMs);
+      showFailed(waiting.file, waiting.message);
+    }
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const busy = phase === "starting" || phase === "recording" || phase === "paused" || phase === "saving";
 
@@ -343,6 +362,15 @@ export function LectureRecorder({
     }
 
     setPhase("starting");
+    // Better to hear about the daily limit now than after an hour of
+    // recording. (The app skips this: it keeps recordings on the device.)
+    const reason = await whyNotRecord(checkLectureLimitAction);
+    if (!mountedRef.current) return;
+    if (reason) {
+      setPhase("idle");
+      setError(`${reason} To record now, use your device's own voice recorder and upload it here later.`);
+      return;
+    }
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -354,6 +382,10 @@ export function LectureRecorder({
           ? "Campus OS isn't allowed to use the microphone. Allow it for this site in your browser settings, then try again."
           : "Couldn't start the microphone. Make sure no other app is using it, then try again."
       );
+      return;
+    }
+    if (!mountedRef.current) {
+      stream.getTracks().forEach((track) => track.stop());
       return;
     }
 
@@ -447,6 +479,7 @@ export function LectureRecorder({
   async function uploadRecording(file: File) {
     const targetClassId = classIdRef.current;
     if (!targetClassId) return;
+    forgetRecording(file);
     setPhase("saving");
     setError(null);
     try {
@@ -470,6 +503,19 @@ export function LectureRecorder({
   }
 
   function keepForRetry(file: File, message: string) {
+    if (!failedInboxIdRef.current && classIdRef.current) {
+      keepRecording({
+        classId: classIdRef.current,
+        file,
+        title: titleRef.current,
+        message,
+        elapsedMs: recordedMsRef.current || elapsedMs,
+      });
+    }
+    showFailed(file, message);
+  }
+
+  function showFailed(file: File, message: string) {
     setFailedFile(file);
     // In the app the recording is already safe in its inbox, and a web
     // view can't save a download anyway.
@@ -488,6 +534,7 @@ export function LectureRecorder({
       void SharedInbox.remove({ id: failedInboxIdRef.current }).catch(() => {});
       failedInboxIdRef.current = null;
     }
+    if (failedFile) forgetRecording(failedFile);
     setFailedFile(null);
     setDownloadUrl(null);
     setError(null);
@@ -602,6 +649,11 @@ export function LectureRecorder({
             Discard
           </button>
         </div>
+        {downloadUrl && (
+          <p className="max-w-sm text-xs text-ink-faint">
+            Save it to this device before you close Campus OS. Until it&apos;s added, this is the only copy.
+          </p>
+        )}
       </div>
     );
   }
@@ -615,6 +667,12 @@ export function LectureRecorder({
         aria-label="Lecture title"
         className="field w-full max-w-sm text-center font-medium"
       />
+      {/* Above the button: below it, a phone's tab bar covers it. */}
+      {error && (
+        <p role="alert" className="max-w-sm text-sm text-danger">
+          {error}
+        </p>
+      )}
       <Dial elapsedMs={0} live={false}>
         {/* Solid black with a white mic; it turns red once recording. */}
         <button
@@ -633,9 +691,9 @@ export function LectureRecorder({
         {!classId ? "Choose a class to start recording" : phase === "starting" ? "Starting…" : `${pressWord} to record`}
       </p>
       <p className="max-w-xs text-xs text-ink-faint">
-        When you stop, the recording uploads and Campus OS writes the transcript and notes for you.
+        When you stop, the recording uploads and Campus OS writes the transcript and notes for you. Up to{" "}
+        {MAX_LECTURE_HOURS} hours are transcribed.
       </p>
-      {error && <p className="max-w-sm text-sm text-danger">{error}</p>}
       {notice && <p className="max-w-sm text-sm text-ok">{notice}</p>}
     </div>
   );

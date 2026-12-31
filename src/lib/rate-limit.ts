@@ -48,7 +48,7 @@ export const RATE_LIMITS = {
   // New lectures (each one means an AssemblyAI transcription and a long
   // note-generation call), plus audio upload tokens as a backstop for
   // uploads that never become a lecture.
-  lecture: { limit: 15, windowMs: DAY },
+  lecture: { limit: 6, windowMs: DAY },
   upload: { limit: 20, windowMs: DAY },
   // Free-access code guesses per account (src/app/account/actions.ts).
   freeAccessCode: { limit: 10, windowMs: 60 * MINUTE },

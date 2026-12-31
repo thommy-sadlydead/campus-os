@@ -903,7 +903,8 @@ Not built — one deliberately flagged gap, unrelated to the phase plan:
 - Rate limits live in Postgres (`RateLimitEvent`, `src/lib/rate-limit.ts`)
   so they hold across serverless instances: failed logins per email (10 per
   15 minutes) and per IP (30), sign-up attempts per IP (10 an hour), AI
-  requests per user (200 a day), new lectures per user (15 a day) and audio
+  requests per user (200 a day), new lectures per user (6 a day, with the
+  first 4 hours of each recording transcribed) and audio
   upload tokens per user (20 a day).
 - Account → Delete account removes the user and every row that belongs to
   them (schema cascades), deletes their lecture audio from Blob and their
