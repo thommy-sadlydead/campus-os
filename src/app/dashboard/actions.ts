@@ -22,7 +22,16 @@ import { addSampleClasses, isDemoAccount } from "@/lib/sample-classes";
 import { trialEndFrom } from "@/lib/billing";
 
 /**
- * Toggle a work item's completion.
+ * Marks a work item done, or not done.
+ *
+ * The page says which one the student meant; the stored value is never just
+ * flipped. A page left open can be out of date (an LMS sync, another tab or
+ * another phone already marked the work done), and flipping would then undo
+ * it. Work that's already the way they want it is left alone, so "Graded"
+ * stays "Graded" and a started assignment isn't reset.
+ *
+ * `done` defaults to true for pages still open from before it existed: on
+ * Today, checking off is all they do.
  *
  * Note on `kind: "assignment"`: a bare assignment (no subtasks) has no
  * dedicated "done" state in the schema distinct from the LMS's own
@@ -33,10 +42,12 @@ import { trialEndFrom } from "@/lib/billing";
  * src/lib/lms/status.ts). Tasks (subtasks) have their own `completed`
  * boolean and don't share this ambiguity.
  */
-export async function toggleWorkItemAction(kind: "assignment" | "task", id: string) {
+export async function toggleWorkItemAction(kind: "assignment" | "task", id: string, done: boolean = true) {
   const user = await requireUser();
   let classId: string;
 
+  // The current state is part of each update's `where`, so a sync that
+  // finishes at the same moment isn't overwritten either.
   if (kind === "task") {
     const task = await prisma.task.findUnique({
       where: { id },
@@ -44,9 +55,9 @@ export async function toggleWorkItemAction(kind: "assignment" | "task", id: stri
     });
     if (!task || task.assignment.class.userId !== user.id) throw new Error("Not found.");
     classId = task.assignment.classId;
-    await prisma.task.update({
-      where: { id },
-      data: { completed: !task.completed, completedAt: !task.completed ? new Date() : null },
+    await prisma.task.updateMany({
+      where: { id, completed: !done },
+      data: { completed: done, completedAt: done ? new Date() : null },
     });
   } else {
     const assignment = await prisma.assignment.findUnique({
@@ -55,10 +66,10 @@ export async function toggleWorkItemAction(kind: "assignment" | "task", id: stri
     });
     if (!assignment || assignment.class.userId !== user.id) throw new Error("Not found.");
     classId = assignment.classId;
-    const nowDone = assignment.status === "SUBMITTED" || assignment.status === "GRADED";
-    await prisma.assignment.update({
-      where: { id },
-      data: { status: nowDone ? "NOT_STARTED" : "SUBMITTED" },
+    const finished = ["SUBMITTED", "GRADED"];
+    await prisma.assignment.updateMany({
+      where: { id, status: done ? { notIn: finished } : { in: finished } },
+      data: { status: done ? "SUBMITTED" : "NOT_STARTED" },
     });
   }
 

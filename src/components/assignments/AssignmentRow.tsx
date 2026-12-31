@@ -6,6 +6,7 @@ import { toggleWorkItemAction } from "@/app/dashboard/actions";
 import { breakdownAssignmentAction, deleteTaskAction } from "@/app/assignments/actions";
 import { formatDueLabel, formatMinutes } from "@/lib/time";
 import { stripHtml } from "@/lib/text";
+import { saveFailed } from "@/lib/save-failed";
 import { ASSIGNMENT_STATUS_LABEL, type AssignmentStatus } from "@/lib/assignment-status";
 import type { LmsLink } from "@/lib/lms/providers";
 import { assignmentGridColumns } from "./assignment-grid";
@@ -68,6 +69,7 @@ export function AssignmentRow({
   // source of truth: new steps from a breakdown arrive through props.
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [removed, setRemoved] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const canBreakDown = useFeature("breakdown");
 
@@ -88,7 +90,15 @@ export function AssignmentRow({
 
   function toggleTask(taskId: string, completed: boolean) {
     setChecked((prev) => ({ ...prev, [taskId]: !completed }));
-    startTransition(() => toggleWorkItemAction("task", taskId));
+    setError(null);
+    startTransition(async () => {
+      try {
+        await toggleWorkItemAction("task", taskId, !completed);
+      } catch (err) {
+        setError(saveFailed(err));
+        setChecked((prev) => ({ ...prev, [taskId]: completed }));
+      }
+    });
   }
 
   function removeTask(taskId: string, title: string) {
@@ -101,9 +111,14 @@ export function AssignmentRow({
   }
 
   function toggleDone() {
+    setError(null);
     startTransition(async () => {
-      await toggleWorkItemAction("assignment", assignment.id);
-      router.refresh();
+      try {
+        await toggleWorkItemAction("assignment", assignment.id, !done);
+        router.refresh();
+      } catch (err) {
+        setError(saveFailed(err));
+      }
     });
   }
 
@@ -193,6 +208,11 @@ export function AssignmentRow({
                 {done ? "Mark as not done" : "Mark as done"}
               </button>
             </div>
+            {error && (
+              <p role="alert" className="mt-2 text-[13px] text-danger">
+                {error}
+              </p>
+            )}
           </div>
           {tasks.length > 0 && (
             <ul className="mt-4 space-y-1 border-t border-border-soft pt-3">
