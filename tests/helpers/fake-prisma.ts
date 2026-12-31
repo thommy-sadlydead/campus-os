@@ -110,6 +110,11 @@ export function createFakePrisma(seed: Partial<FakeDb> = {}): { prisma: PrismaCl
         Object.assign(row, data);
         return row;
       },
+      updateMany: async ({ where, data }: { where: Where; data: Where }) => {
+        const rows = db.class.filter((c) => matches(c, where));
+        rows.forEach((c) => Object.assign(c, data));
+        return { count: rows.length };
+      },
     },
     assignment: itemTable("assignment", "assignment"),
     exam: itemTable("exam", "exam"),

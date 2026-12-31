@@ -5,22 +5,24 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasAiConsent } from "@/lib/ai-consent";
 import { consumeRateLimit, RATE_LIMITS, SYNC_LIMIT_MESSAGE } from "@/lib/rate-limit";
-import { getLmsConnection, readCredentials, runLmsSync, type NonCanvasProvider, type SchoologyCredentials } from "@/lib/lms/connections";
+import { getLmsConnection, readCredentials, runLmsSync, type SchoologyCredentials } from "@/lib/lms/connections";
+import { isLmsProvider, type LmsProvider } from "@/lib/lms/providers";
 import { summarizeReport } from "@/lib/lms/report";
 import { SchoologyClient } from "@/lib/lms/schoology";
 import { schoologyMaterialsSource } from "@/lib/lms/schoology-materials";
 import { advanceMaterialSync, queueCourseMaterialSync, type CourseSyncProgress } from "@/lib/materials-sync";
 
-// Sync and disconnect for Schoology, Brightspace and Blackboard (Canvas has
-// its own, in connect/canvas/actions.ts). Every export here is a public
+// Sync and disconnect for Schoology, Brightspace, Blackboard and Canvas by
+// calendar link (Canvas by access token has its own, in
+// connect/canvas/actions.ts). Every export here is a public
 // endpoint, so the provider argument is checked, never trusted.
 
-function asProvider(value: unknown): NonCanvasProvider | null {
-  return value === "schoology" || value === "brightspace" || value === "blackboard" ? value : null;
+function asProvider(value: unknown): LmsProvider | null {
+  return isLmsProvider(value) ? value : null;
 }
 
 /** Everything a sync can change. */
-function revalidateSyncedPages(provider: NonCanvasProvider) {
+function revalidateSyncedPages(provider: LmsProvider) {
   revalidatePath(`/connect/${provider}`);
   revalidatePath("/connect");
   revalidatePath("/dashboard");

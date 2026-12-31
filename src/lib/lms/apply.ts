@@ -35,7 +35,8 @@ export interface LmsAssignmentInput {
   /** Directions, as HTML or plain text. */
   description: string | null;
   dueAt: Date | null;
-  pointsPossible: number | null;
+  /** Undefined when this source doesn't say: what's stored is kept. */
+  pointsPossible: number | null | undefined;
   /** Its page in the LMS. */
   url: string | null;
   /** What the LMS says about the student's own submission; null when it doesn't say. */
@@ -238,13 +239,13 @@ async function applyAssignments(
             name: input.name,
             description: input.description,
             dueAt: input.dueAt,
-            pointsPossible: input.pointsPossible,
+            pointsPossible: input.pointsPossible ?? null,
             status: decision.status,
             // A heuristic estimate so the dashboard is useful immediately;
             // the AI breakdown (or the student) can refine it later.
             estimatedMinutes: heuristicEstimateMinutes({
               name: input.name,
-              pointsPossible: input.pointsPossible,
+              pointsPossible: input.pointsPossible ?? null,
               description: input.description,
             }),
           },
@@ -261,7 +262,7 @@ async function applyAssignments(
     if (existing.name !== input.name) data.name = input.name;
     if (existing.description !== input.description) data.description = input.description;
     if (!sameTime(existing.dueAt, input.dueAt)) data.dueAt = input.dueAt;
-    if (existing.pointsPossible !== input.pointsPossible) data.pointsPossible = input.pointsPossible;
+    if (input.pointsPossible !== undefined && existing.pointsPossible !== input.pointsPossible) data.pointsPossible = input.pointsPossible;
     if (input.url && existing.lmsUrl !== input.url) data.lmsUrl = input.url;
     if (existing.status !== decision.status) data.status = decision.status;
     if (existing.lmsSubmission !== decision.lmsSubmission) data.lmsSubmission = decision.lmsSubmission;

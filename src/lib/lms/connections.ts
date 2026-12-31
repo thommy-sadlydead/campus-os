@@ -10,10 +10,10 @@ import { syncFeedForUser, FeedError, type FeedCredentials } from "@/lib/lms/feed
 import type { FeedCourseSettings } from "@/lib/lms/feed-courses";
 import { SafeFetchError } from "@/lib/lms/safe-fetch";
 
-// The student's LMS connections (Canvas lives in CanvasAccount, the rest
-// in LmsConnection), and running a sync for the ones in LmsConnection.
-
-export type NonCanvasProvider = Exclude<LmsProvider, "canvas">;
+// The student's LMS connections, and running a sync for the ones in
+// LmsConnection. Canvas by access token lives in CanvasAccount; the rest,
+// and Canvas by calendar link, in LmsConnection. An account has one or the
+// other for Canvas, never both.
 
 export interface SchoologyCredentials {
   consumerKey: string;
@@ -22,7 +22,7 @@ export interface SchoologyCredentials {
 
 export interface ConnectionSummary {
   provider: LmsProvider;
-  /** "extension" for Brightspace or Blackboard through the Chrome extension; null otherwise. */
+  /** "extension" for Brightspace or Blackboard through the Chrome extension, "feed" for Canvas by calendar link; null otherwise. */
   method: string | null;
   connectedAt: Date;
   lastSyncedAt: Date | null;
@@ -40,7 +40,7 @@ export const getConnections = cache(async (userId: string): Promise<ConnectionSu
   if (canvas) list.push({ provider: "canvas", method: null, connectedAt: canvas.connectedAt, lastSyncedAt: canvas.lastSyncedAt, tokenRefused: needsNewToken(parseReport(canvas.lastSyncReport)) });
   for (const c of others) {
     if (c.provider in LMS_PROVIDER_INFO) {
-      list.push({ provider: c.provider as LmsProvider, method: c.method, connectedAt: c.connectedAt, lastSyncedAt: c.lastSyncedAt });
+      list.push({ provider: c.provider as LmsProvider, method: c.provider === "canvas" ? "feed" : c.method, connectedAt: c.connectedAt, lastSyncedAt: c.lastSyncedAt });
     }
   }
   return list;
@@ -56,7 +56,7 @@ export async function lmsNavItem(userId: string): Promise<{ href: string; label:
   return { href: "/connect", label: connections.length === 0 ? "Connect classes" : "Class sync" };
 }
 
-export function getLmsConnection(userId: string, provider: NonCanvasProvider) {
+export function getLmsConnection(userId: string, provider: LmsProvider) {
   return prisma.lmsConnection.findUnique({ where: { userId_provider: { userId, provider } } });
 }
 
@@ -80,7 +80,7 @@ export function readSettings<T>(settings: string | null, fallback: T): T {
 
 export async function saveLmsConnection(
   userId: string,
-  provider: NonCanvasProvider,
+  provider: LmsProvider,
   data: { baseUrl: string; credentials: unknown; settings: unknown }
 ): Promise<void> {
   const fields = {
@@ -95,12 +95,12 @@ export async function saveLmsConnection(
   });
 }
 
-export function unreadableMessage(provider: NonCanvasProvider): string {
+export function unreadableMessage(provider: LmsProvider): string {
   return `Campus OS can't read your saved ${LMS_PROVIDER_INFO[provider].name} connection any more. Disconnect, then connect again. Your classes stay.`;
 }
 
 /** Why a whole sync failed, for its report. */
-function describeSyncError(provider: NonCanvasProvider, baseUrl: string, err: unknown): string {
+function describeSyncError(provider: LmsProvider, baseUrl: string, err: unknown): string {
   if (err instanceof UnreadableCredentialsError) return unreadableMessage(provider);
   if (provider === "schoology") {
     if (err instanceof SchoologyApiError && err.status === 401) {
@@ -119,7 +119,7 @@ function describeSyncError(provider: NonCanvasProvider, baseUrl: string, err: un
  * Syncs one connection and saves its report. Never throws: a failed sync
  * is a report with an error, and the last good sync time stays.
  */
-export async function runLmsSync(userId: string, provider: NonCanvasProvider, timeZone: string): Promise<SyncReport> {
+export async function runLmsSync(userId: string, provider: LmsProvider, timeZone: string): Promise<SyncReport> {
   const connection = await getLmsConnection(userId, provider);
   if (!connection) return failedReport(provider, new Date(), `${LMS_PROVIDER_INFO[provider].name} isn't connected.`);
   // The extension syncs from the student's browser; there's nothing for the server to fetch.
