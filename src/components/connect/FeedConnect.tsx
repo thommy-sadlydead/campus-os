@@ -31,6 +31,7 @@ interface Row {
   exams: number;
   samples: string[];
   ended: boolean;
+  hidden: boolean;
 }
 
 function rowsFrom(result: FeedPreviewResult): Row[] {
@@ -40,13 +41,15 @@ function rowsFrom(result: FeedPreviewResult): Row[] {
       key: course.key,
       detected: course.name,
       name: choice?.name ?? course.name,
-      // A course with nothing due lately is probably from a past term: left
-      // out unless the student ticks it (or already chose to keep it).
-      include: choice ? !choice.skip : !course.ended,
+      // A class that's already here is ticked unless it's hidden. A new one
+      // with nothing due lately is probably from a past term: left out
+      // unless the student ticks it.
+      include: course.stored ? course.stored === "shown" : choice ? !choice.skip : !course.ended,
       assignments: course.assignments,
       exams: course.exams,
       samples: course.samples,
       ended: course.ended,
+      hidden: course.stored === "hidden",
     };
   });
 }
@@ -261,7 +264,8 @@ export function FeedConnect({
               <p className="mt-1 text-xs text-ink-faint">
                 {plural(r.assignments, "due date")}
                 {r.exams > 0 && ` · ${plural(r.exams, "exam")}`}
-                {r.ended && " · nothing due in the last month, so it looks finished"}
+                {r.hidden && " · hidden now, tick it to bring it back"}
+                {r.ended && !r.hidden && " · nothing due in the last month, so it looks finished"}
               </p>
               {r.samples.length > 0 && <p className="mt-0.5 truncate text-xs text-ink-faint">Like {r.samples.join(", ")}</p>}
             </div>

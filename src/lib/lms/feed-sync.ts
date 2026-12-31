@@ -77,11 +77,18 @@ export interface FeedCoursePreview {
    * it out unless the student ticks it.
    */
   ended: boolean;
+  /** Whether the student already has this class, and if so whether it's hidden. */
+  stored: "shown" | "hidden" | null;
 }
 
 const ENDED_AFTER_DAYS = 30;
 
-export function previewCourses(analysis: FeedAnalysis, now: Date = new Date()): FeedCoursePreview[] {
+export function previewCourses(
+  analysis: FeedAnalysis,
+  now: Date = new Date(),
+  classes: { lmsCourseId: string | null; archived: boolean }[] = []
+): FeedCoursePreview[] {
+  const stored = new Map(classes.map((c) => [c.lmsCourseId, c.archived ? ("hidden" as const) : ("shown" as const)]));
   const endedBefore = now.getTime() - ENDED_AFTER_DAYS * 24 * 60 * 60 * 1000;
   return analysis.courses.map((course) => {
     const items = analysis.items.filter((i) => i.courseKey === course.key);
@@ -93,6 +100,7 @@ export function previewCourses(analysis: FeedAnalysis, now: Date = new Date()): 
       exams: items.filter((i) => i.kind === "exam" || i.isExam).length,
       samples: items.slice(0, 3).map((i) => i.title),
       ended: Number.isFinite(latest) && latest < endedBefore,
+      stored: stored.get(course.key) ?? null,
     };
   });
 }

@@ -170,8 +170,8 @@ describe("feedCourseInputs and previewCourses", () => {
 
   it("shows each course with counts and a few items", () => {
     expect(previewCourses(analysis, new Date("2026-10-10T00:00:00Z"))).toEqual([
-      { key: "id:5", name: "BIO 1000", assignments: 2, exams: 1, samples: ["Lab 1", "Exam 1"], ended: false },
-      { key: "name:chem 1100", name: "CHEM 1100", assignments: 1, exams: 0, samples: ["Problem set"], ended: false },
+      { key: "id:5", name: "BIO 1000", assignments: 2, exams: 1, samples: ["Lab 1", "Exam 1"], ended: false, stored: null },
+      { key: "name:chem 1100", name: "CHEM 1100", assignments: 1, exams: 0, samples: ["Problem set"], ended: false, stored: null },
     ]);
   });
 

@@ -72,6 +72,20 @@ export function withCourseSkipped(settings: FeedCourseSettings, key: string, ski
   return { ...settings, courses: Object.keys(choice).length > 0 ? { ...others, [key]: choice } : others };
 }
 
+const MAX_CHOICES = 200;
+
+/**
+ * What to save after the student went through the preview: the choices made
+ * there, plus the earlier ones for courses the calendar doesn't list right
+ * now, so a class left out last term stays out. An empty choice means
+ * "included, under its own name" and isn't stored.
+ */
+export function mergeCourseChoices(saved: FeedCourseSettings, made: FeedCourseSettings["courses"]): FeedCourseSettings {
+  const kept = Object.entries(saved.courses ?? {}).filter(([key]) => !(key in made));
+  const all = [...Object.entries(made), ...kept].filter(([, choice]) => choice.name || choice.skip);
+  return { courses: Object.fromEntries(all.slice(0, MAX_CHOICES)) };
+}
+
 export interface FeedInput {
   /** Stable per feed link (see feedKey). */
   key: string;

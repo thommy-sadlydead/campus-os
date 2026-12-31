@@ -33,10 +33,11 @@ export function CalendarLinkOption({
         </span>
       </summary>
       <div className="mt-5 grid gap-6 md:grid-cols-2">
-        <div>
+        {/* min-w-0: or a long assignment title in the preview makes the column wider than a phone. */}
+        <div className="min-w-0">
           <FeedConnect provider={provider} providerName={providerName} mode="connect" />
         </div>
-        <div>
+        <div className="min-w-0">
           {video && <ConnectVideo lms={provider} lmsName={providerName} />}
           <ConnectSteps steps={steps} />
           <p className="mt-3 text-xs leading-relaxed text-ink-faint">
