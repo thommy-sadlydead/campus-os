@@ -25,7 +25,7 @@ const nextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
-      // Allow on "Sign in with Campus OS" hands the browser back to ChatGPT
+      // Allow on "Sign in with Campus OS" hands the browser back to ChatGPT or Claude
       // (src/app/oauth/authorize). A later rule's header replaces the
       // earlier one, so this is the whole policy for that page.
       {
@@ -33,7 +33,7 @@ const nextConfig = {
         headers: [
           {
             key: "Content-Security-Policy",
-            value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://chatgpt.com; object-src 'none'",
+            value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://chatgpt.com https://claude.ai; object-src 'none'",
           },
         ],
       },

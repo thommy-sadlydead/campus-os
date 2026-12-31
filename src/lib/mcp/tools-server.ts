@@ -329,7 +329,7 @@ const TRIAL_ENDED =
 
 /** Runs a tool for the account behind a verified access token. */
 export async function runTool(userId: string, name: string, args: unknown): Promise<ToolResult> {
-  if (!(name in TOOL_INPUTS)) return toolError(`Unknown tool: ${name}`);
+  if (!Object.hasOwn(TOOL_INPUTS, name)) return toolError(`Unknown tool: ${name}`);
   const tool = name as ToolName;
   const parsed = TOOL_INPUTS[tool].safeParse(args ?? {});
   if (!parsed.success) {

@@ -109,10 +109,10 @@ async function issueTokens(grantId: string, scope: string): Promise<TokenRespons
       { grantId, kind: "refresh", tokenHash: hashToken(refresh), expiresAt: new Date(now + REFRESH_TOKEN_TTL_DAYS * 86_400_000) },
     ],
   });
-  // Each refresh adds a pair; drop this grant's tokens that can't work anymore.
-  await prisma.oAuthToken.deleteMany({
-    where: { grantId, OR: [{ expiresAt: { lt: new Date(now) } }, { kind: "refresh", usedAt: { lt: new Date(now - 86_400_000) } }] },
-  });
+  // Each refresh adds a pair; drop this grant's expired ones. A used refresh
+  // token stays until it expires: refreshTokens has to recognize it if it
+  // comes back, however long that takes.
+  await prisma.oAuthToken.deleteMany({ where: { grantId, expiresAt: { lt: new Date(now) } } });
   return { access_token: access, token_type: "Bearer", expires_in: ACCESS_TOKEN_TTL_SECONDS, refresh_token: refresh, scope };
 }
 
