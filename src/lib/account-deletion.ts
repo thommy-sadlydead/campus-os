@@ -4,17 +4,24 @@ import { prisma } from "@/lib/prisma";
 import { deleteAssemblyAITranscripts } from "@/lib/assemblyai";
 import { decryptSecret } from "@/lib/crypto";
 import { revokeGoogleToken } from "@/lib/google-oauth";
-import { stripeConfigured, stripeRequest } from "@/lib/stripe";
+import { cancelStripeSubscription } from "@/lib/stripe";
+
+/** A website subscription may still be on, so nothing was deleted. */
+export class SubscriptionNotCanceledError extends Error {}
 
 /**
  * Deletes a user and everything tied to them. Database rows go through the
  * schema's onDelete: Cascade relations (every model hangs off User directly
- * or through Class). Copies held by outside services are cleaned up first:
- * lecture audio in Vercel Blob, transcripts at AssemblyAI, and the Gmail
- * grant at Google, and website subscriptions at Stripe (canceled so they
- * stop charging). Each of those is best effort, logged on failure, and
- * never blocks the account itself from being deleted. An App Store
- * subscription can only be canceled by its owner in iPhone Settings; the
+ * or through Class).
+ *
+ * Website subscriptions are canceled at Stripe before anything else. If one
+ * can't be, this throws SubscriptionNotCanceledError with nothing deleted, so
+ * the student can try again.
+ *
+ * Copies held by other outside services are cleaned up next: lecture audio in
+ * Vercel Blob, transcripts at AssemblyAI, and the Gmail grant at Google. Each
+ * of those is best effort, logged on failure, and never blocks the account
+ * itself from being deleted. An App Store subscription can only be canceled by its owner in iPhone Settings; the
  * Account page says so before deleting.
  *
  * The Canvas access token, Schoology API key and Brightspace/Blackboard
@@ -37,13 +44,12 @@ export async function deleteUserAndData(userId: string): Promise<void> {
     }),
   ]);
 
-  if (stripeConfigured()) {
-    for (const sub of stripeSubscriptions) {
-      try {
-        await stripeRequest("DELETE", `/subscriptions/${sub.externalId}`);
-      } catch (err) {
-        console.error("Account deletion: Stripe cancel failed:", err);
-      }
+  for (const sub of stripeSubscriptions) {
+    try {
+      await cancelStripeSubscription(sub.externalId);
+    } catch (err) {
+      console.error("Account deletion: Stripe cancel failed:", err);
+      throw new SubscriptionNotCanceledError();
     }
   }
 

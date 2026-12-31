@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { destroyOtherSessions, destroySession, hashPassword, requireUser, verifyPassword } from "@/lib/auth";
 import { revokeAllGrants, revokeApp } from "@/lib/oauth/oauth-server";
 import { changePasswordSchema, DELETE_CONFIRMATION_WORD } from "@/lib/account-forms";
-import { deleteUserAndData } from "@/lib/account-deletion";
+import { deleteUserAndData, SubscriptionNotCanceledError } from "@/lib/account-deletion";
 import { revokeExtensionAccess } from "@/lib/lms/extension-auth";
 import { RATE_LIMITS, claimRateLimit, clearRateLimit, consumeRateLimit } from "@/lib/rate-limit";
 import { freeAccessCodeMatches, isAppRequest, paymentsEnabled } from "@/lib/billing-server";
@@ -68,6 +68,12 @@ export async function deleteAccountAction(_prev: AccountActionState, formData: F
   try {
     await deleteUserAndData(user.id);
   } catch (err) {
+    if (err instanceof SubscriptionNotCanceledError) {
+      return {
+        error:
+          "Your website subscription couldn't be canceled, so your account wasn't deleted. Please try again in a few minutes. If it keeps happening, write to us from Help and support.",
+      };
+    }
     console.error("Account deletion failed:", err);
     return { error: "Something went wrong and your account wasn't deleted. Please try again." };
   }

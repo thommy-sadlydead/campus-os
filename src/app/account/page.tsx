@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
 import { AppShell } from "@/components/AppShell";
 import { ChangePasswordForm, DeleteAccountForm } from "@/components/account/AccountForms";
 import { AiFeaturesSettings } from "@/components/account/AiConsent";
 import { formatInTimeZone } from "date-fns-tz";
+import { websiteSubscriptionFor } from "@/lib/billing";
 import { getAccess, isAppRequest, paymentsEnabled } from "@/lib/billing-server";
 import { PlanSection } from "@/components/billing/PlanSection";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -42,7 +44,9 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const user = await requireUser({ allowWithoutAccess: true });
   const { subscribed } = await searchParams;
   const payments = paymentsEnabled();
-  const [access, inApp] = payments ? await Promise.all([getAccess(user.id), isAppRequest()]) : [null, false];
+  const [access, inApp, subscriptions] = payments
+    ? await Promise.all([getAccess(user.id), isAppRequest(), prisma.subscription.findMany({ where: { userId: user.id } })])
+    : [null, false, []];
   const [connectedApps, available, features, origin] = await Promise.all([
     listConnectedApps(user.id),
     availableFeatures(user),
@@ -64,7 +68,16 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           2026: the page ran five phone screens). The plan stays open on top. */}
       <OpenFromHash />
       <div className="flex max-w-2xl flex-col gap-6">
-        {access && <PlanSection access={access} inApp={inApp} timezone={user.timezone} justSubscribed={subscribed === "1"} />}
+        {access && (
+          <PlanSection
+            access={access}
+            websiteSubscription={websiteSubscriptionFor(subscriptions)}
+            now={now}
+            inApp={inApp}
+            timezone={user.timezone}
+            justSubscribed={subscribed === "1"}
+          />
+        )}
 
         <div className="card divide-y divide-border-soft overflow-hidden p-0">
           {isDemoAccount(user.email) && (
