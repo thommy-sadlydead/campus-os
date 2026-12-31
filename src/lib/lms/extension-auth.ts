@@ -78,6 +78,12 @@ export async function revokeExtensionTokens(userId: string): Promise<void> {
   await prisma.extensionToken.deleteMany({ where: { userId } });
 }
 
+/** After a password change or reset: disconnects the extension, and cancels pairing codes not used yet. */
+export async function revokeExtensionAccess(userId: string): Promise<void> {
+  await prisma.extensionPairing.deleteMany({ where: { userId, usedAt: null } });
+  await revokeExtensionTokens(userId);
+}
+
 /** Whether the extension is paired with this account (for the Connect page). */
 export async function extensionPaired(userId: string): Promise<{ paired: boolean; lastUsedAt: Date | null }> {
   const latest = await prisma.extensionToken.findFirst({ where: { userId }, orderBy: { createdAt: "desc" } });

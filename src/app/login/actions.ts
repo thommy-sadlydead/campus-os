@@ -8,13 +8,14 @@ import { inviteCodeMatches, inviteCodeRequired, isSignupOpen } from "@/lib/signu
 import { paymentsEnabled } from "@/lib/billing-server";
 import { trialEndFrom } from "@/lib/billing";
 import { safeNextPath } from "@/lib/oauth/oauth";
+import { findUserByEmail } from "@/lib/user-lookup";
 import {
   RATE_LIMITS,
+  claimRateLimit,
   clearRateLimit,
   clientIp,
   consumeRateLimit,
-  isRateLimited,
-  recordRateLimitEvent,
+  releaseRateLimit,
 } from "@/lib/rate-limit";
 
 // `email` is echoed back so the form can keep it filled in: React 19 resets
@@ -32,17 +33,21 @@ export async function loginAction(_prev: AuthActionState, formData: FormData): P
 
   const emailKey = `login-email:${parsed.data.email.toLowerCase()}`;
   const ipKey = `login-ip:${await clientIp()}`;
-  if ((await isRateLimited(emailKey, RATE_LIMITS.loginEmail)) || (await isRateLimited(ipKey, RATE_LIMITS.loginIp))) {
+  // Both places are taken before the password is checked, and given back
+  // when the attempt turns out not to be a wrong guess.
+  const ipClaim = await claimRateLimit(ipKey, RATE_LIMITS.loginIp);
+  if (!ipClaim) return { error: TOO_MANY_LOGINS, email };
+  if (!(await claimRateLimit(emailKey, RATE_LIMITS.loginEmail))) {
+    await releaseRateLimit(ipClaim);
     return { error: TOO_MANY_LOGINS, email };
   }
 
-  const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
+  const user = await findUserByEmail(parsed.data.email);
   if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
-    await Promise.all([recordRateLimitEvent(emailKey), recordRateLimitEvent(ipKey)]);
     return { error: "Incorrect email or password.", email };
   }
 
-  await clearRateLimit(emailKey);
+  await Promise.all([clearRateLimit(emailKey), releaseRateLimit(ipClaim)]);
   await createSession(user.id);
   redirect(safeNextPath(String(formData.get("next") ?? "")) ?? "/dashboard");
 }
@@ -75,8 +80,7 @@ export async function registerAction(_prev: AuthActionState, formData: FormData)
     return { error: "That invite code isn't right.", email };
   }
 
-  const existing = await prisma.user.findUnique({ where: { email: parsed.data.email } });
-  if (existing) {
+  if (await findUserByEmail(parsed.data.email)) {
     return { error: "An account with that email already exists.", email };
   }
 

@@ -6,6 +6,7 @@
 import { extractDocumentText } from "./office-text";
 import { MAX_DOCUMENT_FILE_BYTES } from "./lecture-notes";
 import type { LmsSubmission } from "./lms/status";
+import { fetchPublicResponse, SafeFetchError } from "./lms/safe-fetch";
 
 export interface CanvasCourse {
   id: number;
@@ -59,6 +60,8 @@ export class CanvasApiError extends Error {
 
 const CANVAS_TIMEOUT_MS = 20_000;
 const CANVAS_RETRY_ATTEMPTS = 4;
+// One page of a list (100 items, with their HTML), far above any real one.
+const CANVAS_MAX_JSON_BYTES = 25 * 1024 * 1024;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -97,21 +100,24 @@ async function rateLimitAs429(res: Response): Promise<Response> {
  * should stop. Rate limiting (see rateLimitAs429) and 5xx retry with
  * backoff (honoring Retry-After when Canvas sends one); a network/timeout
  * error retries the same way.
+ *
+ * The address came from the student, so requests go through safe-fetch.ts.
  */
 async function canvasFetchWithRetry(url: string, token: string): Promise<Response> {
   let lastErr: unknown;
   for (let attempt = 1; attempt <= CANVAS_RETRY_ATTEMPTS; attempt++) {
     let res: Response;
     try {
-      const answer = await fetch(url, {
+      const answer = await fetchPublicResponse(url, {
         headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-        signal: AbortSignal.timeout(CANVAS_TIMEOUT_MS),
+        maxBytes: CANVAS_MAX_JSON_BYTES,
+        timeoutMs: CANVAS_TIMEOUT_MS,
       });
       res = await rateLimitAs429(answer);
     } catch (err) {
       lastErr = err;
-      if (attempt === CANVAS_RETRY_ATTEMPTS) throw err;
+      const worthRetrying = !(err instanceof SafeFetchError) || err.code === "timeout" || err.code === "unreachable";
+      if (attempt === CANVAS_RETRY_ATTEMPTS || !worthRetrying) throw err;
       await sleep(backoffMs(attempt));
       continue;
     }
@@ -258,7 +264,7 @@ export function describeCanvasSyncError(err: unknown): string {
     return "Canvas stopped accepting your access token (it may have expired or been deleted). Make a new one in Canvas and paste it on the Canvas page.";
   }
   if (err instanceof CanvasApiError) return describeCanvasConnectError(err);
-  if (err instanceof Error && (err instanceof TypeError || err.name === "TimeoutError" || err.name === "AbortError")) {
+  if (err instanceof Error && (err instanceof SafeFetchError || err instanceof TypeError || err.name === "TimeoutError" || err.name === "AbortError")) {
     return "Couldn't reach Canvas. Check your connection and sync again.";
   }
   return "The sync stopped partway through. Sync again to finish it.";
@@ -423,8 +429,9 @@ export async function fetchCanvasFileMeta(cfg: CanvasConfig, fileId: string): Pr
 export async function downloadCanvasFile(meta: CanvasFile): Promise<Buffer> {
   let fileRes: Response;
   try {
-    fileRes = await fetch(meta.url, { signal: AbortSignal.timeout(CANVAS_TIMEOUT_MS) });
-  } catch {
+    fileRes = await fetchPublicResponse(meta.url, { maxBytes: MAX_DOCUMENT_FILE_BYTES, timeoutMs: CANVAS_TIMEOUT_MS });
+  } catch (err) {
+    if (err instanceof SafeFetchError && err.code === "too-large") throw new Error("That file is too large to read.");
     throw new Error("Couldn't download that file from Canvas.");
   }
   if (!fileRes.ok) throw new Error("Couldn't download that file from Canvas.");

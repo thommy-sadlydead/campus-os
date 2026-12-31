@@ -19,6 +19,17 @@ export function isAllowedAudioType(contentType: string): boolean {
   return contentType.startsWith("audio/");
 }
 
+/** Whether this is audio the class uploaded to the app's own storage (saveLectureAudio puts it in this folder). */
+export function isUploadedLectureAudio(rawUrl: string, classId: string): boolean {
+  if (!URL.canParse(rawUrl)) return false;
+  const url = new URL(rawUrl);
+  return (
+    url.protocol === "https:" &&
+    url.hostname.endsWith(".public.blob.vercel-storage.com") &&
+    url.pathname.startsWith(`/lectures/${classId}/`)
+  );
+}
+
 const AUDIO_TYPES_BY_EXTENSION: Record<string, string> = {
   m4a: "audio/mp4",
   mp4: "audio/mp4",

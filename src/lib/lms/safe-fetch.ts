@@ -143,6 +143,8 @@ interface FetchOptions {
   allowHttp?: boolean;
   accept?: string;
   userAgent?: string;
+  /** Sent as well as the two above. Authorization is dropped when a redirect leaves the site, like fetch(). */
+  headers?: Record<string, string>;
 }
 
 export interface PublicResponse {
@@ -154,7 +156,7 @@ function requestOnce(
   url: URL,
   options: FetchOptions,
   deadline: number
-): Promise<{ status: number; location: string | null; contentType: string; body: Buffer }> {
+): Promise<{ status: number; location: string | null; headers: http.IncomingHttpHeaders; body: Buffer }> {
   return new Promise((resolve, reject) => {
     const lib = url.protocol === "https:" ? https : http;
     const remaining = Math.max(1, deadline - Date.now());
@@ -167,14 +169,14 @@ function requestOnce(
         headers: {
           "User-Agent": options.userAgent ?? "CampusOS/1.0",
           Accept: options.accept ?? "*/*",
+          ...options.headers,
         },
       },
       (res) => {
         const status = res.statusCode ?? 0;
-        const contentType = String(res.headers["content-type"] ?? "");
         if (status >= 300 && status < 400) {
           res.resume();
-          resolve({ status, location: res.headers.location ?? null, contentType, body: Buffer.alloc(0) });
+          resolve({ status, location: res.headers.location ?? null, headers: res.headers, body: Buffer.alloc(0) });
           return;
         }
         const chunks: Buffer[] = [];
@@ -182,12 +184,15 @@ function requestOnce(
         res.on("data", (chunk: Buffer) => {
           size += chunk.length;
           if (size > options.maxBytes) {
-            req.destroy(new SafeFetchError("That's too large to read.", "too-large"));
+            // Rejected here, and destroyed without the error: once the answer has arrived in full,
+            // Node throws an error given to destroy() where nothing can catch it.
+            reject(new SafeFetchError("That's too large to read.", "too-large"));
+            req.destroy();
             return;
           }
           chunks.push(chunk);
         });
-        res.on("end", () => resolve({ status, location: null, contentType, body: Buffer.concat(chunks) }));
+        res.on("end", () => resolve({ status, location: null, headers: res.headers, body: Buffer.concat(chunks) }));
         res.on("error", reject);
       }
     );
@@ -198,10 +203,11 @@ function requestOnce(
   });
 }
 
-/** GETs a public URL, following up to `maxRedirects` redirects, each checked again. */
-export async function fetchPublic(rawUrl: string, options: FetchOptions): Promise<PublicResponse> {
+/** GETs a public URL, following up to `maxRedirects` redirects, each checked again. Any other status is returned as it is. */
+async function getFollowing(rawUrl: string, options: FetchOptions) {
   const deadline = Date.now() + options.timeoutMs;
   let url = new URL(rawUrl);
+  let headers = options.headers;
   for (let hop = 0; hop <= (options.maxRedirects ?? 5); hop++) {
     const local = localAllowed() && isLocalHost(url.hostname);
     const allowed = url.protocol === "https:" || (url.protocol === "http:" && (local || options.allowHttp));
@@ -211,22 +217,46 @@ export async function fetchPublic(rawUrl: string, options: FetchOptions): Promis
     }
     let result;
     try {
-      result = await requestOnce(url, options, deadline);
+      result = await requestOnce(url, { ...options, headers }, deadline);
     } catch (err) {
       if (err instanceof SafeFetchError) throw err;
       throw new SafeFetchError("Couldn't reach that link. Check it and try again.", "unreachable");
     }
     if (result.status >= 300 && result.status < 400) {
       if (!result.location) throw new SafeFetchError("That link redirected nowhere.", "redirects");
-      url = new URL(result.location, url);
+      const next = new URL(result.location, url);
+      if (next.origin !== url.origin) headers = withoutAuthorization(headers);
+      url = next;
       continue;
     }
-    if (result.status < 200 || result.status >= 300) {
-      throw new SafeFetchError(`That link answered with an error (${result.status}).`, "http-error", result.status);
-    }
-    return { contentType: result.contentType, body: result.body };
+    return result;
   }
   throw new SafeFetchError("That link redirected too many times.", "redirects");
+}
+
+function withoutAuthorization(headers: Record<string, string> | undefined) {
+  return headers && Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== "authorization"));
+}
+
+/** GETs a public URL. Throws a SafeFetchError unless it answered with a 2xx. */
+export async function fetchPublic(rawUrl: string, options: FetchOptions): Promise<PublicResponse> {
+  const result = await getFollowing(rawUrl, options);
+  if (result.status < 200 || result.status >= 300) {
+    throw new SafeFetchError(`That link answered with an error (${result.status}).`, "http-error", result.status);
+  }
+  return { contentType: String(result.headers["content-type"] ?? ""), body: result.body };
+}
+
+/**
+ * fetchPublic for an API client: the same checks, but like fetch() it
+ * resolves to a Response whatever the status, so the caller can read error
+ * bodies, paging and retry headers.
+ */
+export async function fetchPublicResponse(rawUrl: string, options: FetchOptions): Promise<Response> {
+  const { status, headers, body } = await getFollowing(rawUrl, options);
+  const sent = Object.entries(headers).filter((h): h is [string, string] => typeof h[1] === "string");
+  const noBody = status === 204 || status === 205 || status === 304;
+  return new Response(noBody ? null : new Uint8Array(body), { status, headers: sent });
 }
 
 /** fetchPublic's body as UTF-8 text. */

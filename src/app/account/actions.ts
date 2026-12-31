@@ -7,7 +7,8 @@ import { destroyOtherSessions, destroySession, hashPassword, requireUser, verify
 import { revokeAllGrants, revokeApp } from "@/lib/oauth/oauth-server";
 import { changePasswordSchema, DELETE_CONFIRMATION_WORD } from "@/lib/account-forms";
 import { deleteUserAndData } from "@/lib/account-deletion";
-import { RATE_LIMITS, clearRateLimit, consumeRateLimit, isRateLimited, recordRateLimitEvent } from "@/lib/rate-limit";
+import { revokeExtensionAccess } from "@/lib/lms/extension-auth";
+import { RATE_LIMITS, claimRateLimit, clearRateLimit, consumeRateLimit } from "@/lib/rate-limit";
 import { freeAccessCodeMatches, isAppRequest, paymentsEnabled } from "@/lib/billing-server";
 import { normalizeFeatures } from "@/lib/features";
 import { availableFeatures, featuresFor } from "@/lib/features-server";
@@ -24,11 +25,8 @@ async function checkCurrentPassword(
   attempt: string
 ): Promise<AccountActionState> {
   const key = `login-email:${user.email.toLowerCase()}`;
-  if (await isRateLimited(key, RATE_LIMITS.loginEmail)) return { error: TOO_MANY_ATTEMPTS };
-  if (!(await verifyPassword(attempt, user.passwordHash))) {
-    await recordRateLimitEvent(key);
-    return { error: "That password isn't right." };
-  }
+  if (!(await claimRateLimit(key, RATE_LIMITS.loginEmail))) return { error: TOO_MANY_ATTEMPTS };
+  if (!(await verifyPassword(attempt, user.passwordHash))) return { error: "That password isn't right." };
   await clearRateLimit(key);
   return undefined;
 }
@@ -51,8 +49,10 @@ export async function changePasswordAction(_prev: AccountActionState, formData: 
     where: { id: user.id },
     data: { passwordHash: await hashPassword(parsed.data.newPassword) },
   });
+  await prisma.passwordResetToken.deleteMany({ where: { userId: user.id, usedAt: null } });
   await destroyOtherSessions(user.id);
   await revokeAllGrants(user.id);
+  await revokeExtensionAccess(user.id);
   return { success: "Password changed. Any other devices and connected apps were signed out." };
 }
 

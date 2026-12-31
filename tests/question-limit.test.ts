@@ -71,7 +71,8 @@ vi.mock("@/lib/billing-server", () => ({ getAccess: async () => db.access }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     rateLimitEvent: {
-      findMany: async ({ where }: { where: { key: string } }) => db.rows.filter((r) => r.key === where.key),
+      findMany: async ({ where }: { where: { key: string; id?: { not: string } } }) =>
+        db.rows.filter((r) => r.key === where.key && r.id !== where.id?.not),
       count: async ({ where }: { where: { key: string } }) => db.rows.filter((r) => r.key === where.key).length,
       create: async ({ data }: { data: { key: string } }) => {
         const row = { id: String(db.rows.length + Math.random()), key: data.key, createdAt: new Date() };
@@ -99,6 +100,13 @@ describe("takeQuestion", () => {
     expect(await takeQuestion({ ...student, id: "s2" })).toMatchObject({ ok: true, left: 9 });
     db.access = { kind: "subscribed" };
     expect(await takeQuestion(student)).toMatchObject({ ok: true, left: 29 });
+  });
+
+  it("never answers more than the limit when many are asked at once", async () => {
+    const { takeQuestion } = await import("@/lib/question-limit-server");
+    const burst = await Promise.all(Array.from({ length: 60 }, () => takeQuestion(student)));
+    expect(burst.filter((t) => t.ok).length).toBeLessThanOrEqual(10);
+    expect(db.rows.filter((r) => r.key === "question:s1").length).toBeLessThanOrEqual(10);
   });
 
   it("gives back a question that got no answer", async () => {

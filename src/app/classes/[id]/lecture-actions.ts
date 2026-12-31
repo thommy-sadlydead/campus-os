@@ -11,7 +11,7 @@ import { addLectureToNotes } from "@/lib/lecture-notes-sync";
 import { advanceLecture, generateNotes, submitTranscription } from "@/lib/lecture-pipeline";
 import { AI_CONSENT_MESSAGE, hasAiConsent } from "@/lib/ai-consent";
 import { LECTURE_LIMIT_MESSAGE, RATE_LIMITS, consumeRateLimit, isRateLimited } from "@/lib/rate-limit";
-import { MAX_MATERIAL_TITLE_LENGTH, MAX_MATERIAL_CONTENT_LENGTH } from "@/lib/lecture-notes";
+import { MAX_MATERIAL_TITLE_LENGTH, MAX_MATERIAL_CONTENT_LENGTH, isUploadedLectureAudio } from "@/lib/lecture-notes";
 import { htmlToReadableText, extractHtmlTitle } from "@/lib/text";
 import { classifyCanvasUrl, fetchCanvasFileContent, MAX_DOCUMENT_FILE_BYTES, type CanvasConfig } from "@/lib/canvas";
 import { extractDocumentText } from "@/lib/office-text";
@@ -69,6 +69,11 @@ export async function createLectureAction(
   if (!hasAiConsent(user)) return { error: AI_CONSENT_MESSAGE };
   await requireOwnedClass(classId, user.id);
   const parsed = createLectureSchema.parse(input);
+  // The address comes from the browser, and it's what gets transcribed, and
+  // deleted with the lecture.
+  if (!isUploadedLectureAudio(parsed.audioUrl, classId)) {
+    return { error: "That recording couldn't be found. Please upload it again." };
+  }
   if (!(await consumeRateLimit(`lecture:${user.id}`, RATE_LIMITS.lecture))) {
     return { error: LECTURE_LIMIT_MESSAGE };
   }
@@ -103,10 +108,11 @@ export async function retryLectureAction(lectureId: string) {
 
   if (lecture.transcriptText) {
     // Already have a transcript — the failure was in note generation, retry just that.
-    await prisma.lecture.update({
-      where: { id: lecture.id },
+    const claimed = await prisma.lecture.updateMany({
+      where: { id: lecture.id, status: "FAILED" },
       data: { status: "GENERATING_NOTES", errorMessage: null, updatedAt: new Date() },
     });
+    if (claimed.count === 0) return;
     after(() => generateNotes(lecture.id, lecture.transcriptText ?? "", lecture.classId));
   } else if (!lecture.audioUrl) {
     // No transcript and no audio — shouldn't happen (a pasted-transcript
@@ -117,7 +123,12 @@ export async function retryLectureAction(lectureId: string) {
       data: { errorMessage: "This lecture has neither a transcript nor an audio file to retry from." },
     });
   } else {
-    await submitTranscription(lecture.id, lecture.audioUrl);
+    // Claimed like every other step, so tapping twice can't pay for two transcripts.
+    const claimed = await prisma.lecture.updateMany({
+      where: { id: lecture.id, status: "FAILED" },
+      data: { status: "UPLOADED", errorMessage: null },
+    });
+    if (claimed.count === 1) await submitTranscription(lecture.id, lecture.audioUrl);
   }
   revalidatePath(`/classes/${lecture.classId}`);
 }
