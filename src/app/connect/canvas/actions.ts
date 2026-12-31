@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { encryptSecret, decryptSecret } from "@/lib/crypto";
+import { encryptSecret, savedCanvasToken } from "@/lib/crypto";
 import {
   canvasRejectedToken,
   describeCanvasConnectError,
@@ -175,7 +175,7 @@ export async function syncCanvasAction(): Promise<SyncCanvasResult> {
   if (!account) return { ok: false, message: "No Canvas account connected." };
   if (!(await consumeRateLimit(`lms-sync:${user.id}`, RATE_LIMITS.lmsSync))) return { ok: false, message: SYNC_LIMIT_MESSAGE };
 
-  const cfg: CanvasConfig = { baseUrl: account.baseUrl, token: decryptSecret(account.accessTokenEnc) };
+  const cfg: CanvasConfig = { baseUrl: account.baseUrl, token: savedCanvasToken(account.accessTokenEnc) };
   const report = await runCanvasSync(user.id, cfg);
   revalidateSyncedPages();
   return { ok: !report.error, message: summarizeReport(report) };
@@ -212,7 +212,7 @@ export async function continueCanvasMaterialSyncAction(): Promise<CourseSyncProg
   const account = await prisma.canvasAccount.findUnique({ where: { userId: user.id } });
   if (!account) return [];
 
-  const cfg: CanvasConfig = { baseUrl: account.baseUrl, token: decryptSecret(account.accessTokenEnc) };
+  const cfg: CanvasConfig = { baseUrl: account.baseUrl, token: savedCanvasToken(account.accessTokenEnc) };
   const progress = await advanceMaterialSync(prisma, canvasMaterialsSource(cfg), user.id, {
     readScansWithAi: hasAiConsent(user),
     userId: user.id,

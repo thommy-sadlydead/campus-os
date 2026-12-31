@@ -4,7 +4,15 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { consumeRateLimit, RATE_LIMITS, SYNC_LIMIT_MESSAGE } from "@/lib/rate-limit";
-import { getLmsConnection, readCredentials, readSettings, runLmsSync, saveLmsConnection } from "@/lib/lms/connections";
+import {
+  getLmsConnection,
+  readCredentials,
+  readSettings,
+  runLmsSync,
+  saveLmsConnection,
+  unreadableMessage,
+  UnreadableCredentialsError,
+} from "@/lib/lms/connections";
 import { analyzeFeeds, type FeedCourseSettings } from "@/lib/lms/feed-courses";
 import { FeedError, loadFeeds, MAX_FEEDS, previewCourses, type FeedCoursePreview, type FeedCredentials } from "@/lib/lms/feed-sync";
 import { isFeedProvider, LMS_PROVIDER_INFO, type FeedProvider } from "@/lib/lms/providers";
@@ -124,6 +132,7 @@ export async function previewSavedFeedAction(provider: string): Promise<FeedPrev
     const result = await preview(provider, feedUrls, user.timezone);
     return { ...result, choices: readSettings<FeedCourseSettings>(connection.settings, { courses: {} }).courses };
   } catch (err) {
+    if (err instanceof UnreadableCredentialsError) return { error: unreadableMessage(provider) };
     return { error: describe(err) };
   }
 }

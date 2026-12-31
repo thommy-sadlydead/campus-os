@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { decryptSecret } from "@/lib/crypto";
+import { savedCanvasToken } from "@/lib/crypto";
 import { canvasRejectedToken, fetchActiveCourses, type CanvasCourse } from "@/lib/canvas";
 import { CANVAS_TOKEN_REFUSED, failedReport, needsNewToken, parseReport } from "@/lib/lms/report";
 import { canvasCourseGrade } from "@/lib/grades";
@@ -28,7 +28,7 @@ export async function checkCanvasOnOpen(userId: string, { recordGrades }: { reco
 
     let courses: CanvasCourse[];
     try {
-      courses = await fetchActiveCourses({ baseUrl: account.baseUrl, token: decryptSecret(account.accessTokenEnc) });
+      courses = await fetchActiveCourses({ baseUrl: account.baseUrl, token: savedCanvasToken(account.accessTokenEnc) });
     } catch (err) {
       // Only a refused token: an outage or a slow Canvas fixes itself.
       if (canvasRejectedToken(err) && !needsNewToken(previous)) {

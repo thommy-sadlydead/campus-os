@@ -8,7 +8,7 @@ const db = vi.hoisted(() => ({
 const canvas = vi.hoisted(() => ({ fetchActiveCourses: vi.fn() }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
-vi.mock("@/lib/crypto", () => ({ decryptSecret: () => "token" }));
+vi.mock("@/lib/crypto", () => ({ savedCanvasToken: () => "token" }));
 vi.mock("@/lib/rate-limit", () => ({ RATE_LIMITS: { gradesRefresh: {} }, consumeRateLimit: async () => true }));
 vi.mock("@/lib/canvas", async (original) => ({ ...(await original<object>()), fetchActiveCourses: canvas.fetchActiveCourses }));
 

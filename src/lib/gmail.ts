@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { encryptSecret, decryptSecret } from "@/lib/crypto";
+import { encryptSecret, decryptSecret, tryDecryptSecret } from "@/lib/crypto";
 import { refreshAccessToken } from "@/lib/google-oauth";
 import { decodeHtmlEntities } from "@/lib/text";
 
@@ -19,9 +19,9 @@ export async function getValidAccessToken(userId: string): Promise<string> {
 
   const bufferMs = 60_000;
   const stillValid = account.expiresAt && account.expiresAt.getTime() - bufferMs > Date.now();
-  if (stillValid) {
-    return decryptSecret(account.accessTokenEnc);
-  }
+  // One that can't be read is refreshed, which says to reconnect if that can't be read either.
+  const saved = stillValid ? tryDecryptSecret(account.accessTokenEnc) : null;
+  if (saved) return saved;
 
   try {
     const refreshToken = decryptSecret(account.refreshTokenEnc);
@@ -34,7 +34,7 @@ export async function getValidAccessToken(userId: string): Promise<string> {
     return refreshed.access_token;
   } catch (err) {
     throw new Error(
-      "Couldn't refresh your Gmail access — the connection may have been revoked. Reconnect it from the Email page."
+      "Couldn't refresh your Gmail access — the connection may have been revoked. Disconnect Gmail on the Email page, then connect it again."
     );
   }
 }

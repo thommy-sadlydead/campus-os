@@ -15,7 +15,7 @@ import { MAX_MATERIAL_TITLE_LENGTH, MAX_MATERIAL_CONTENT_LENGTH, isUploadedLectu
 import { htmlToReadableText, extractHtmlTitle } from "@/lib/text";
 import { classifyCanvasUrl, fetchCanvasFileContent, MAX_DOCUMENT_FILE_BYTES, type CanvasConfig } from "@/lib/canvas";
 import { extractDocumentText } from "@/lib/office-text";
-import { decryptSecret } from "@/lib/crypto";
+import { savedCanvasToken } from "@/lib/crypto";
 import { isOwnBlob, isUploadedMaterial, readUploadedMaterial } from "@/lib/uploaded-file";
 import { fetchPublic, SafeFetchError, type PublicResponse } from "@/lib/lms/safe-fetch";
 
@@ -319,7 +319,7 @@ export async function addClassMaterialFromUrlAction(
   // support existed.
   const account = await prisma.canvasAccount.findUnique({ where: { userId: user.id } });
   const canvasCfg: CanvasConfig | null = account
-    ? { baseUrl: account.baseUrl, token: decryptSecret(account.accessTokenEnc) }
+    ? { baseUrl: account.baseUrl, token: savedCanvasToken(account.accessTokenEnc) }
     : null;
   const canvasUrl = classifyCanvasUrl(new URL(parsed.data.url), canvasCfg?.baseUrl);
   if (canvasUrl.kind === "canvas-page") {

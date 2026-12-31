@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
-import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { encryptSecret, tryDecryptSecret } from "@/lib/crypto";
 import { failedReport, needsNewToken, parseReport, type SyncReport } from "@/lib/lms/report";
 import { LMS_PROVIDER_INFO, type LmsProvider } from "@/lib/lms/providers";
 import { describeSchoologyConnectError, SchoologyApiError, SchoologyClient } from "@/lib/lms/schoology";
@@ -60,8 +60,13 @@ export function getLmsConnection(userId: string, provider: NonCanvasProvider) {
   return prisma.lmsConnection.findUnique({ where: { userId_provider: { userId, provider } } });
 }
 
+/** What was saved can't be read any more (see tryDecryptSecret). Syncing again won't help; connecting again will. */
+export class UnreadableCredentialsError extends Error {}
+
 export function readCredentials<T>(credentialsEnc: string): T {
-  return JSON.parse(decryptSecret(credentialsEnc)) as T;
+  const saved = tryDecryptSecret(credentialsEnc);
+  if (!saved) throw new UnreadableCredentialsError();
+  return JSON.parse(saved) as T;
 }
 
 export function readSettings<T>(settings: string | null, fallback: T): T {
@@ -90,8 +95,13 @@ export async function saveLmsConnection(
   });
 }
 
+export function unreadableMessage(provider: NonCanvasProvider): string {
+  return `Campus OS can't read your saved ${LMS_PROVIDER_INFO[provider].name} connection any more. Disconnect, then connect again. Your classes stay.`;
+}
+
 /** Why a whole sync failed, for its report. */
 function describeSyncError(provider: NonCanvasProvider, baseUrl: string, err: unknown): string {
+  if (err instanceof UnreadableCredentialsError) return unreadableMessage(provider);
   if (provider === "schoology") {
     if (err instanceof SchoologyApiError && err.status === 401) {
       return "Schoology stopped accepting your API key (it may have been reset). Disconnect, then connect again with your current key.";
