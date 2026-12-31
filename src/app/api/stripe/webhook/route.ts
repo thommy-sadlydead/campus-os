@@ -29,7 +29,10 @@ export async function POST(request: Request) {
       case "customer.subscription.created":
       case "customer.subscription.updated":
       case "customer.subscription.deleted":
-        await recordStripeSubscription(event.data.object as unknown as StripeSubscription);
+        // Stripe doesn't send events in order, so ask for the subscription as it is now.
+        await recordStripeSubscription(
+          await stripeRequest<StripeSubscription>("GET", `/subscriptions/${(event.data.object as { id: string }).id}`)
+        );
         break;
     }
   } catch (err) {

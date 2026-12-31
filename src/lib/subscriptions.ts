@@ -4,6 +4,7 @@ import { APPLE_BUNDLE_ID } from "@/lib/billing";
 import { saveSubscription } from "@/lib/billing-server";
 import {
   appleSubscriptionState,
+  isStaleAppleRecord,
   verifyAppleJws,
   type AppleRenewalInfo,
   type AppleTransaction,
@@ -45,12 +46,13 @@ export async function recordAppleTransaction(
       : null,
     prisma.subscription.findUnique({
       where: { source_externalId: { source: "apple", externalId: tx.originalTransactionId } },
-      select: { userId: true },
+      select: { userId: true, status: true, currentPeriodEnd: true },
     }),
   ]);
   const userId = owner?.id ?? existing?.userId ?? options.userId;
   if (!userId) return "ignored";
   if (options.userId && userId !== options.userId) return "other-account";
+  if (isStaleAppleRecord(tx, existing)) return "ignored";
 
   await saveSubscription({ userId, source: "apple", externalId: tx.originalTransactionId, ...state });
   return "saved";

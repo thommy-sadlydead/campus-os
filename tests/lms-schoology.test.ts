@@ -9,6 +9,13 @@ import {
 import { schoologyClassNames, syncSchoologyForUser } from "../src/lib/lms/schoology-sync";
 import { createFakePrisma } from "./helpers/fake-prisma";
 
+// Files in storage are read with safe-fetch, not fetch(). Here it reaches the
+// same fake server, with whatever headers it was given.
+vi.mock("../src/lib/lms/safe-fetch", async (original) => ({
+  ...(await original<typeof import("../src/lib/lms/safe-fetch")>()),
+  fetchPublicResponse: (url: string, options: { headers?: Record<string, string> }) => fetch(url, { headers: options.headers }),
+}));
+
 const API = "https://api.schoology.com/v1";
 const DOMAIN = "https://app.schoology.com";
 const NOW = new Date("2026-10-05T16:00:00Z");

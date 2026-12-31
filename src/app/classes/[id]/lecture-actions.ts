@@ -16,6 +16,7 @@ import { htmlToReadableText, extractHtmlTitle } from "@/lib/text";
 import { classifyCanvasUrl, fetchCanvasFileContent, MAX_DOCUMENT_FILE_BYTES, type CanvasConfig } from "@/lib/canvas";
 import { extractDocumentText } from "@/lib/office-text";
 import { decryptSecret } from "@/lib/crypto";
+import { isOwnBlob, isUploadedMaterial, readUploadedMaterial } from "@/lib/uploaded-file";
 import { fetchPublic, SafeFetchError, type PublicResponse } from "@/lib/lms/safe-fetch";
 
 async function requireOwnedClass(classId: string, userId: string) {
@@ -71,7 +72,7 @@ export async function createLectureAction(
   const parsed = createLectureSchema.parse(input);
   // The address comes from the browser, and it's what gets transcribed, and
   // deleted with the lecture.
-  if (!isUploadedLectureAudio(parsed.audioUrl, classId)) {
+  if (!isUploadedLectureAudio(parsed.audioUrl, classId) || !isOwnBlob(parsed.audioUrl)) {
     return { error: "That recording couldn't be found. Please upload it again." };
   }
   if (!(await consumeRateLimit(`lecture:${user.id}`, RATE_LIMITS.lecture))) {
@@ -459,32 +460,25 @@ export async function addClassMaterialFromBlobAction(
   const parsed = classMaterialBlobSchema.safeParse(input);
   if (!parsed.success) return { error: "Something about that upload looked wrong. Please try again." };
 
-  const url = new URL(parsed.data.url);
   // Only a file this class just uploaded to this app's own Blob storage;
   // never an arbitrary URL, which would make this a server-side fetch of
   // whatever the client asks for.
-  if (
-    url.protocol !== "https:" ||
-    !url.hostname.endsWith(".public.blob.vercel-storage.com") ||
-    !url.pathname.startsWith(`/materials/${classId}/`)
-  ) {
+  if (!isUploadedMaterial(parsed.data.url, classId)) {
     return { error: "That upload couldn't be found. Please try again." };
   }
 
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-    if (!res.ok) return { error: "Couldn't read the uploaded file. Please try again." };
-    const buffer = Buffer.from(await res.arrayBuffer());
-    if (buffer.length > MAX_DOCUMENT_FILE_BYTES) return { error: "That file is too large to read." };
-    return await saveMaterialFromDocument(classId, buffer, res.headers.get("content-type") ?? "", parsed.data.fileName, {
+    const { body, contentType } = await readUploadedMaterial(parsed.data.url);
+    return await saveMaterialFromDocument(classId, body, contentType, parsed.data.fileName, {
       type: parsed.data.type,
       title: parsed.data.title,
     });
   } catch (err) {
+    if (err instanceof SafeFetchError && err.code === "too-large") return { error: "That file is too large to read." };
     console.error("Class material extraction from Blob failed:", err);
     return { error: "Couldn't read that file. Please try again." };
   } finally {
-    await del(url.toString()).catch((err) => console.error("Deleting uploaded material file failed:", err));
+    await del(parsed.data.url).catch((err) => console.error("Deleting uploaded material file failed:", err));
   }
 }
 
