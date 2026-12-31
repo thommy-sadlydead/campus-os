@@ -1,6 +1,7 @@
 import "server-only";
+import { formatInTimeZone } from "date-fns-tz";
 import { askClaudeForJson } from "@/lib/anthropic";
-import { ENTITY_FIELDS, type EntityType } from "@/lib/change-rules";
+import { ENTITY_FIELDS, isDateField, type EntityType } from "@/lib/change-rules";
 import {
   matchClassId,
   classifyHeuristic,
@@ -78,7 +79,12 @@ function fieldAllowlistText(): string {
     .join("\n");
 }
 
-export async function classifyWithAi(email: GmailMessageSummary, classes: ClassLite[]): Promise<ClassificationResult | null> {
+/** `timeZone` is the student's: "tomorrow" and "2 PM" in an email mean theirs. */
+export async function classifyWithAi(
+  email: GmailMessageSummary,
+  classes: ClassLite[],
+  timeZone: string
+): Promise<ClassificationResult | null> {
   const classList = classes.map((c) => `- ${c.code} — ${c.name}${c.professor ? ` (Prof. ${c.professor})` : ""}`).join("\n");
 
   const system = `You classify a college student's email for academic relevance and extract only facts you are confident about. Never invent a date, name, or fact not clearly stated in the email. If unsure, leave "facts" empty and lower "confidence" — being wrong is worse than saying nothing.
@@ -89,7 +95,7 @@ ${classList}
 Allowed fields per entity type (do not propose any field outside this list):
 ${fieldAllowlistText()}
 
-Dates must be ISO 8601 (e.g. "2026-09-03T14:00:00"). This email was received on ${email.receivedAt.toISOString()} — use that as "today" to resolve relative dates like "next Wednesday." If you can't confidently resolve a date, omit that fact entirely rather than guessing.
+Dates must be ISO 8601 in the student's local time, exactly as the email states it, with no "Z" or offset (e.g. "2026-09-03T14:00:00" for 2 PM). When the email gives a day but no time, write only the day (e.g. "2026-09-03"). This email was received on ${formatInTimeZone(email.receivedAt, timeZone, "EEEE, MMMM d, yyyy 'at' h:mm a")}, the student's local time — use that as "today" to resolve relative dates like "next Wednesday." If you can't confidently resolve a date, omit that fact entirely rather than guessing.
 
 Reply with one JSON object with exactly these keys:
 - "relevant": true only if the email is about the student's classes, coursework, grades or academic schedule.
@@ -136,7 +142,9 @@ Newsletters, digests, event roundups and automated summaries (like Canvas's week
       entityType: f.entityType,
       entityMatchHint: f.targetHint,
       field: f.field,
-      newValue: f.newValue,
+      // It was told the student's local time and to write it without a zone, so
+      // a "Z" it adds anyway is a habit of the format, not a time in UTC.
+      newValue: isDateField(f.field) && typeof f.newValue === "string" ? f.newValue.trim().replace(/(?:Z|\+00:?00)$/i, "") : f.newValue,
       isNewRecord: f.isNewRecord,
       newRecordName: f.newRecordName ?? undefined,
     }));
@@ -156,9 +164,9 @@ Newsletters, digests, event roundups and automated summaries (like Canvas's week
 export async function classifyEmail(
   email: GmailMessageSummary,
   classes: ClassLite[],
-  { useAi }: { useAi: boolean }
+  { useAi, timeZone }: { useAi: boolean; timeZone: string }
 ): Promise<ClassificationResult> {
-  const ai = useAi ? await classifyWithAi(email, classes) : null;
+  const ai = useAi ? await classifyWithAi(email, classes, timeZone) : null;
   if (ai) return ai;
   const heuristic = classifyHeuristic(email, classes);
   return { ...heuristic, facts: [], usedAi: false };

@@ -35,7 +35,7 @@ export function CalendarSyncCard({ links }: { links: { https: string; webcal: st
   }
 
   return (
-    <section className="card card-pad h-fit">
+    <section id="calendar-link" className="card card-pad h-fit scroll-mt-4">
       <CardHeader
         icon={<CalendarIcon className="h-[18px] w-[18px]" />}
         title="Add to your calendar"

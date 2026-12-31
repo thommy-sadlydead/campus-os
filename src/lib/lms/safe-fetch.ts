@@ -44,13 +44,17 @@ for (const [network, prefix] of [
   blocked.addSubnet(network, prefix, "ipv4");
 }
 for (const [network, prefix] of [
-  ["::", 128],
-  ["::1", 128],
+  ["::", 96], // unspecified, loopback, and old addresses that carry an IPv4 one
+  ["::ffff:0:0:0", 96], // the next four can carry a private IPv4 address too
   ["64:ff9b::", 96],
+  ["64:ff9b:1::", 48],
+  ["2002::", 16],
+  ["2001::", 32],
   ["100::", 64],
   ["2001:db8::", 32],
   ["fc00::", 7],
   ["fe80::", 10],
+  ["fec0::", 10],
   ["ff00::", 8],
 ] as const) {
   blocked.addSubnet(network, prefix, "ipv6");
@@ -224,7 +228,7 @@ async function getFollowing(rawUrl: string, options: FetchOptions) {
     }
     if (result.status >= 300 && result.status < 400) {
       if (!result.location) throw new SafeFetchError("That link redirected nowhere.", "redirects");
-      const next = new URL(result.location, url);
+      const next = redirectTarget(result.location, url);
       if (next.origin !== url.origin) headers = withoutAuthorization(headers);
       url = next;
       continue;
@@ -232,6 +236,15 @@ async function getFollowing(rawUrl: string, options: FetchOptions) {
     return result;
   }
   throw new SafeFetchError("That link redirected too many times.", "redirects");
+}
+
+/** Node's own error for a bad address repeats both addresses, and a calendar link is a secret. */
+function redirectTarget(location: string, from: URL): URL {
+  try {
+    return new URL(location, from);
+  } catch {
+    throw new SafeFetchError("That link redirected to a broken address.", "redirects");
+  }
 }
 
 function withoutAuthorization(headers: Record<string, string> | undefined) {

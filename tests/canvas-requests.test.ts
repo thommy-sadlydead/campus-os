@@ -75,6 +75,8 @@ describe("isUploadedLectureAudio", () => {
     for (const url of [
       `${store}/lectures/class2/lecture-Xy12.webm`,
       `${store}/lectures/class1/../class2/lecture-Xy12.webm`,
+      `${store}/lectures/class1/..%2fclass2/lecture-Xy12.webm`,
+      `${store}/lectures/class1/..%5Cclass2/lecture-Xy12.webm`,
       `${store}/materials/class1/book.pdf`,
       "https://example.com/lectures/class1/a.mp3",
       "https://public.blob.vercel-storage.com.example.com/lectures/class1/a.mp3",

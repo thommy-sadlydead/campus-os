@@ -53,6 +53,7 @@ export function MaterialSyncPanel({
   const [courses, setCourses] = useState<CourseSyncProgress[] | null>(null);
   const [starting, setStarting] = useState(false);
   const [generation, setGeneration] = useState(0);
+  const [startError, setStartError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -100,8 +101,13 @@ export function MaterialSyncPanel({
 
   async function handleStart() {
     setStarting(true);
+    setStartError(null);
     try {
-      await start();
+      const { error } = await start();
+      if (error) {
+        setStartError(error);
+        return; // nothing was queued, so the list stays as it was
+      }
       // Show every course as queued right away. Otherwise the list keeps its
       // old finished statuses (and the button reads "Go fetch materials"
       // again) until the first chunk of work comes back, which looks like
@@ -127,6 +133,12 @@ export function MaterialSyncPanel({
           {polling ? "Syncing…" : starting ? "Starting…" : "Go fetch materials"}
         </button>
       </div>
+
+      {startError && (
+        <p role="alert" className="mt-4 text-xs text-danger">
+          {startError}
+        </p>
+      )}
 
       {courses === null ? (
         <p className="mt-4 text-xs text-ink-faint">Checking sync status…</p>

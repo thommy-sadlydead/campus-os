@@ -1,8 +1,8 @@
 import "server-only";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
-import { decryptSecret, encryptSecret } from "@/lib/crypto";
-import { failedReport, type SyncReport } from "@/lib/lms/report";
+import { encryptSecret, tryDecryptSecret } from "@/lib/crypto";
+import { failedReport, needsNewToken, parseReport, type SyncReport } from "@/lib/lms/report";
 import { LMS_PROVIDER_INFO, type LmsProvider } from "@/lib/lms/providers";
 import { describeSchoologyConnectError, SchoologyApiError, SchoologyClient } from "@/lib/lms/schoology";
 import { syncSchoologyForUser, type SchoologySettings } from "@/lib/lms/schoology-sync";
@@ -26,16 +26,18 @@ export interface ConnectionSummary {
   method: string | null;
   connectedAt: Date;
   lastSyncedAt: Date | null;
+  /** Canvas only: it refused the stored token, so nothing updates until the student pastes a new one. */
+  tokenRefused?: boolean;
 }
 
 /** Every LMS the account is connected to. Once per request. */
 export const getConnections = cache(async (userId: string): Promise<ConnectionSummary[]> => {
   const [canvas, others] = await Promise.all([
-    prisma.canvasAccount.findUnique({ where: { userId }, select: { connectedAt: true, lastSyncedAt: true } }),
+    prisma.canvasAccount.findUnique({ where: { userId }, select: { connectedAt: true, lastSyncedAt: true, lastSyncReport: true } }),
     prisma.lmsConnection.findMany({ where: { userId }, select: { provider: true, method: true, connectedAt: true, lastSyncedAt: true } }),
   ]);
   const list: ConnectionSummary[] = [];
-  if (canvas) list.push({ provider: "canvas", method: null, connectedAt: canvas.connectedAt, lastSyncedAt: canvas.lastSyncedAt });
+  if (canvas) list.push({ provider: "canvas", method: null, connectedAt: canvas.connectedAt, lastSyncedAt: canvas.lastSyncedAt, tokenRefused: needsNewToken(parseReport(canvas.lastSyncReport)) });
   for (const c of others) {
     if (c.provider in LMS_PROVIDER_INFO) {
       list.push({ provider: c.provider as LmsProvider, method: c.provider === "canvas" ? "feed" : c.method, connectedAt: c.connectedAt, lastSyncedAt: c.lastSyncedAt });
@@ -58,8 +60,13 @@ export function getLmsConnection(userId: string, provider: LmsProvider) {
   return prisma.lmsConnection.findUnique({ where: { userId_provider: { userId, provider } } });
 }
 
+/** What was saved can't be read any more (see tryDecryptSecret). Syncing again won't help; connecting again will. */
+export class UnreadableCredentialsError extends Error {}
+
 export function readCredentials<T>(credentialsEnc: string): T {
-  return JSON.parse(decryptSecret(credentialsEnc)) as T;
+  const saved = tryDecryptSecret(credentialsEnc);
+  if (!saved) throw new UnreadableCredentialsError();
+  return JSON.parse(saved) as T;
 }
 
 export function readSettings<T>(settings: string | null, fallback: T): T {
@@ -88,8 +95,13 @@ export async function saveLmsConnection(
   });
 }
 
+export function unreadableMessage(provider: LmsProvider): string {
+  return `Campus OS can't read your saved ${LMS_PROVIDER_INFO[provider].name} connection any more. Disconnect, then connect again. Your classes stay.`;
+}
+
 /** Why a whole sync failed, for its report. */
 function describeSyncError(provider: LmsProvider, baseUrl: string, err: unknown): string {
+  if (err instanceof UnreadableCredentialsError) return unreadableMessage(provider);
   if (provider === "schoology") {
     if (err instanceof SchoologyApiError && err.status === 401) {
       return "Schoology stopped accepting your API key (it may have been reset). Disconnect, then connect again with your current key.";

@@ -86,8 +86,9 @@ export async function askClaudeForJson<T>(opts: {
   try {
     // Models occasionally wrap JSON in a fenced block or add a sentence around it despite instructions.
     return parseJsonLoose(text) as T;
-  } catch (err) {
-    console.error("askClaudeForJson: failed to parse model output as JSON:", err);
+  } catch {
+    // Not the error itself: it quotes the answer, which can be about a student's email.
+    console.error("askClaudeForJson: the answer wasn't valid JSON");
     return null;
   }
 }

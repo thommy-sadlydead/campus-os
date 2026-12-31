@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { AiMarkdown } from "@/components/AiMarkdown";
 import { MARKDOWN_CLASSNAME } from "@/lib/markdown";
 import { copyToClipboard } from "@/lib/clipboard";
 import { HISTORY_MAX_TURNS, type ConversationTurn } from "@/lib/study-agent/text";
@@ -211,7 +210,7 @@ function Answer({
   return (
     <div className={className}>
       <div ref={ref} className={MARKDOWN_CLASSNAME}>
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{reply.answer}</ReactMarkdown>
+        <AiMarkdown>{reply.answer}</AiMarkdown>
       </div>
       <AnswerSources sources={reply.sources} />
       {reply.savedNote && (

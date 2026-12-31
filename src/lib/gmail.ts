@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { encryptSecret, decryptSecret } from "@/lib/crypto";
+import { encryptSecret, decryptSecret, tryDecryptSecret } from "@/lib/crypto";
 import { refreshAccessToken } from "@/lib/google-oauth";
 import { decodeHtmlEntities } from "@/lib/text";
 
@@ -19,9 +19,9 @@ export async function getValidAccessToken(userId: string): Promise<string> {
 
   const bufferMs = 60_000;
   const stillValid = account.expiresAt && account.expiresAt.getTime() - bufferMs > Date.now();
-  if (stillValid) {
-    return decryptSecret(account.accessTokenEnc);
-  }
+  // One that can't be read is refreshed, which says to reconnect if that can't be read either.
+  const saved = stillValid ? tryDecryptSecret(account.accessTokenEnc) : null;
+  if (saved) return saved;
 
   try {
     const refreshToken = decryptSecret(account.refreshTokenEnc);
@@ -34,7 +34,7 @@ export async function getValidAccessToken(userId: string): Promise<string> {
     return refreshed.access_token;
   } catch (err) {
     throw new Error(
-      "Couldn't refresh your Gmail access — the connection may have been revoked. Reconnect it from the Email page."
+      "Couldn't refresh your Gmail access — the connection may have been revoked. Disconnect Gmail on the Email page, then connect it again."
     );
   }
 }
@@ -72,6 +72,21 @@ function decodeBase64Url(data: string): string {
   return Buffer.from(normalized, "base64").toString("utf8");
 }
 
+/**
+ * An HTML email as plain text. Each pattern runs only up to the last place it
+ * can match: past that, it would search the rest of the email again at every
+ * "<", and anyone can send an email made to be slow that way.
+ */
+export function htmlEmailText(html: string): string {
+  const styles = [...html.matchAll(/<\/style>/gi)];
+  const stylesEnd = styles.length > 0 ? styles[styles.length - 1].index + "</style>".length : 0;
+  const unstyled = html.slice(0, stylesEnd).replace(/<style[\s\S]*?<\/style>/gi, "") + html.slice(stylesEnd);
+  const tagsEnd = unstyled.lastIndexOf(">") + 1;
+  return decodeHtmlEntities(unstyled.slice(0, tagsEnd).replace(/<[^>]+>/g, " ") + unstyled.slice(tagsEnd))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** Walks the (possibly nested, multipart) MIME tree for the first text/plain part. */
 function extractPlainText(part?: GmailApiPart): string {
   if (!part) return "";
@@ -85,15 +100,7 @@ function extractPlainText(part?: GmailApiPart): string {
     }
   }
   // Fall back to text/html, stripped of tags, if no plain part exists.
-  if (part.mimeType === "text/html" && part.body?.data) {
-    return decodeHtmlEntities(
-      decodeBase64Url(part.body.data)
-        .replace(/<style[\s\S]*?<\/style>/gi, "")
-        .replace(/<[^>]+>/g, " ")
-    )
-      .replace(/\s+/g, " ")
-      .trim();
-  }
+  if (part.mimeType === "text/html" && part.body?.data) return htmlEmailText(decodeBase64Url(part.body.data));
   return "";
 }
 

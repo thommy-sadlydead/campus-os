@@ -8,8 +8,9 @@ import { WhatNowPanel } from "@/components/dashboard/WhatNowPanel";
 import { AskPanel } from "@/components/dashboard/AskPanel";
 import { RiskStatusCard } from "@/components/dashboard/RiskStatusCard";
 import { NativeReminders } from "@/components/dashboard/NativeReminders";
+import { EmailAiAsk } from "@/components/email/EmailAi";
 import { AiConsentCard } from "@/components/account/AiConsent";
-import { AI_NOT_NOW_COOKIE, hasAiConsent } from "@/lib/ai-consent";
+import { AI_NOT_NOW_COOKIE, emailAiChoice, hasAiConsent } from "@/lib/ai-consent";
 import Link from "next/link";
 import { loadWorkItemsForUser, getAvailableMinutesToday } from "@/lib/workload";
 import { rankWorkItems, computeWorkloadSummary, type UrgencyBucket } from "@/lib/priority-engine";
@@ -26,10 +27,13 @@ import { ChevronRightIcon, MailIcon } from "@/components/icons";
 import { featuresFor } from "@/lib/features-server";
 import { needsFeaturePick } from "@/lib/features";
 import { FeatureChooserCard } from "@/components/dashboard/FeatureChooserCard";
+import { CalendarLinkNote } from "@/components/schedule/CalendarLinkNote";
 import { ClassTimesCard } from "@/components/dashboard/ClassTimesCard";
 import { CLASS_TIMES_NOT_NOW_COOKIE, asksForClassTimes } from "@/lib/class-times";
 import { after } from "next/server";
-import { refreshCanvasGrades } from "@/lib/grades-server";
+import { CanvasStoppedCard } from "@/components/dashboard/CanvasStoppedCard";
+import { formatPastMoment } from "@/lib/time";
+import { checkCanvasOnOpen } from "@/lib/grades-server";
 import { gradeSlip, SLIP_WINDOW_DAYS } from "@/lib/grades";
 import { weekBounds } from "@/lib/exam-prep";
 import { StudyPlanCard } from "@/components/dashboard/StudyPlanCard";
@@ -54,7 +58,12 @@ const SECTION_TITLES: Record<UrgencyBucket, string> = {
 
 const SECTION_ORDER: UrgencyBucket[] = ["OVERDUE", "TODAY", "TOMORROW", "THIS_WEEK", "LATER", "NO_DATE", "REVIEW"];
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  /** "calendar-link=kept" after a password reset (src/app/forgot-password/actions.ts). */
+  searchParams: Promise<{ "calendar-link"?: string }>;
+}) {
   const user = await requireUser();
   // Features are picked before any of the student's data shows (sign-up
   // sends a new account to /welcome; this catches one that got here
@@ -123,6 +132,7 @@ export default async function DashboardPage() {
     meetingCount,
     reminderDeadlines,
     connections,
+    emailAccount,
   ] = await Promise.all([
     featured,
     loadWorkItemsForUser(user.id),
@@ -144,9 +154,11 @@ export default async function DashboardPage() {
         })
       : Promise.resolve([]),
     getConnections(user.id),
+    prisma.emailAccount.findUnique({ where: { userId: user.id }, select: { connectedAt: true, aiSorting: true } }),
   ]);
-  // Canvas grades change between syncs; refresh them after this page is sent (src/lib/grades-server.ts).
-  if (features.has("grades")) after(() => refreshCanvasGrades(user.id));
+  // After this page is sent: refresh Canvas grades and notice a refused token (src/lib/grades-server.ts).
+  const canvas = connections.find((c) => c.provider === "canvas");
+  if (canvas) after(() => checkCanvasOnOpen(user.id, { recordGrades: features.has("grades") }));
   const reviewByClass = new Map<string, { classId: string; className: string; due: number }>();
   for (const d of dueDecks) {
     if (d._count.cards === 0) continue;
@@ -183,6 +195,11 @@ export default async function DashboardPage() {
   if (classCount === 0) {
     return (
       <AppShell active="/dashboard" userName={user.name ?? user.email}>
+        {canvas?.tokenRefused && (
+          <div className="mb-6">
+            <CanvasStoppedCard />
+          </div>
+        )}
         <FirstClassesCard
           connected={connections.map((c) => c.provider)}
           extensionReady={!!process.env.CHROME_EXTENSION_URL?.trim()}
@@ -230,11 +247,14 @@ export default async function DashboardPage() {
           sections={sections}
           emptyText="Nothing on file right now. New assignments show up here after a sync."
         >
+          {canvas?.tokenRefused && <CanvasStoppedCard />}
+          {(await searchParams)["calendar-link"] === "kept" && <CalendarLinkNote />}
           {features.has("risk") && <RiskStatusCard risk={risk} />}
           <WhatNowPanel />
           {!user.featuresChosenAt && !demo && <FeatureChooserCard />}
           {asksForClassTimes({ classCount, meetingCount, dismissed: timesNotNow }) && <ClassTimesCard recordOn={features.has("lectures")} />}
           {!hasAiConsent(user) && !(await cookies()).get(AI_NOT_NOW_COOKIE) && <AiConsentCard />}
+          {emailAccount && emailAiChoice(user, emailAccount) === "ask" && <EmailAiAsk />}
           {checkOffNames && <CheckOffNote names={checkOffNames} />}
           {inApp && (
             <NativeReminders
@@ -259,6 +279,11 @@ export default async function DashboardPage() {
                 Review
                 <ChevronRightIcon className="h-4 w-4" />
               </span>
+            </Link>
+          )}
+          {canvas?.lastSyncedAt && (
+            <Link href="/connect/canvas" className="self-start text-xs text-ink-faint underline-offset-4 hover:underline">
+              Canvas last synced {formatPastMoment(canvas.lastSyncedAt, now, user.timezone)}
             </Link>
           )}
         </TodayBoard>

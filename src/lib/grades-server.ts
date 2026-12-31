@@ -1,24 +1,45 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { decryptSecret } from "@/lib/crypto";
-import { fetchActiveCourses } from "@/lib/canvas";
+import { savedCanvasToken } from "@/lib/crypto";
+import { canvasRejectedToken, fetchActiveCourses, type CanvasCourse } from "@/lib/canvas";
+import { CANVAS_TOKEN_REFUSED, failedReport, needsNewToken, parseReport } from "@/lib/lms/report";
 import { canvasCourseGrade } from "@/lib/grades";
 import { recordGrade } from "@/lib/grade-records";
 import { RATE_LIMITS, consumeRateLimit } from "@/lib/rate-limit";
 
 /**
- * Canvas grades change between syncs (a quiz gets graded), and syncs only
- * run when the student taps Sync now, so Today refreshes them after it
- * loads (with after(), so the page doesn't wait): one Canvas request for
- * every course's total, at most every six hours. Never throws.
+ * Syncs only run when the student taps Sync now, so Today asks Canvas one
+ * thing after it loads (with after(), so the page doesn't wait), at most
+ * every six hours: every course with its total. That keeps grades current
+ * for students with Grades on, and for everyone it notices an expired or
+ * deleted token, which Today then says (CanvasStoppedCard). Never throws.
  */
-export async function refreshCanvasGrades(userId: string): Promise<void> {
+export async function checkCanvasOnOpen(userId: string, { recordGrades }: { recordGrades: boolean }): Promise<void> {
   try {
     const account = await prisma.canvasAccount.findUnique({ where: { userId } });
     if (!account) return;
     if (!(await consumeRateLimit(`grades-refresh:${userId}`, RATE_LIMITS.gradesRefresh))) return;
-    const courses = await fetchActiveCourses({ baseUrl: account.baseUrl, token: decryptSecret(account.accessTokenEnc) });
     const now = new Date();
+    const previous = parseReport(account.lastSyncReport);
+    // Only while the token is still the one that was checked: a student who
+    // pasted a new one while Canvas was answering keeps the new one's result.
+    const saveReport = (lastSyncReport: string | null) =>
+      prisma.canvasAccount.updateMany({ where: { userId, accessTokenEnc: account.accessTokenEnc }, data: { lastSyncReport } });
+
+    let courses: CanvasCourse[];
+    try {
+      courses = await fetchActiveCourses({ baseUrl: account.baseUrl, token: savedCanvasToken(account.accessTokenEnc) });
+    } catch (err) {
+      // Only a refused token: an outage or a slow Canvas fixes itself.
+      if (canvasRejectedToken(err) && !needsNewToken(previous)) {
+        await saveReport(JSON.stringify(failedReport("canvas", now, CANVAS_TOKEN_REFUSED, true)));
+      }
+      throw err;
+    }
+    // Canvas accepts the token after all, so stop asking for a new one.
+    if (needsNewToken(previous)) await saveReport(null);
+
+    if (!recordGrades) return;
     for (const course of courses) {
       const grade = canvasCourseGrade(course);
       if (!grade) continue;
@@ -29,7 +50,6 @@ export async function refreshCanvasGrades(userId: string): Promise<void> {
       if (cls) await recordGrade(prisma, cls.id, grade, "canvas", now);
     }
   } catch (err) {
-    // Usually an expired Canvas token; the Canvas page already asks for a new one.
-    console.error(`Canvas grade refresh failed for user ${userId}:`, err instanceof Error ? err.message : err);
+    console.error(`Canvas check failed for user ${userId}:`, err instanceof Error ? err.message : err);
   }
 }

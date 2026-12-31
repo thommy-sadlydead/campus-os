@@ -40,3 +40,17 @@ export function decryptSecret(payload: string): string {
   ]);
   return decrypted.toString("utf8");
 }
+
+/** Null when it can't be read, such as when AUTH_SECRET changed after it was saved. */
+export function tryDecryptSecret(payload: string): string | null {
+  try {
+    return decryptSecret(payload);
+  } catch {
+    return null;
+  }
+}
+
+/** The saved Canvas token. One that can't be read becomes one Canvas refuses, so the student is asked for a new token the usual way. */
+export function savedCanvasToken(payload: string): string {
+  return tryDecryptSecret(payload) ?? "unreadable";
+}

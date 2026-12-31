@@ -19,7 +19,7 @@ import {
 import { PageHeader } from "@/components/ui/PageHeader";
 import { CardHeader } from "@/components/ui/CardHeader";
 import { getLmsConnection } from "@/lib/lms/connections";
-import { parseReport, type SyncReport } from "@/lib/lms/report";
+import { needsNewToken, parseReport } from "@/lib/lms/report";
 import { AlertIcon, ExternalIcon, LayersIcon, LockIcon } from "@/components/icons";
 import { BackToConnect } from "@/components/connect/BackToConnect";
 import { RenewCanvasTokenForm } from "@/components/connect/RenewCanvasTokenForm";
@@ -31,14 +31,6 @@ import { SettingsRow } from "@/components/ui/SettingsRow";
 // function duration. Matches the same need/pattern as
 // src/app/classes/[id]/page.tsx's maxDuration for lecture note generation.
 export const maxDuration = 300;
-
-/**
- * Canvas refused the stored token on the last sync. Reports saved before
- * `needsNewToken` existed only carry the message, so that counts too.
- */
-function needsNewToken(report: SyncReport | null): boolean {
-  return !!report && (report.needsNewToken === true || !!report.error?.startsWith("Canvas stopped accepting your access token"));
-}
 
 /** How to make a new token, starting from a link straight to the student's own Canvas settings. */
 function NewTokenSteps({ baseUrl }: { baseUrl: string }) {

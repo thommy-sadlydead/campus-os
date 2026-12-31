@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { hashToken } from "@/lib/auth";
-import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { encryptSecret, tryDecryptSecret } from "@/lib/crypto";
 import { requestOrigin } from "@/lib/billing-server";
 import { randomToken } from "@/lib/oauth/oauth";
 import { buildCalendarFeed } from "@/lib/calendar-feed";
@@ -24,11 +24,16 @@ function linksFor(origin: string, token: string): CalendarLinks {
   return { https, webcal, google: `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}` };
 }
 
-/** The student's calendar links, or null if they haven't made one. */
+/** The student's calendar links, or null if they haven't made one (or it can't be read any more, and so has stopped working too). */
 export async function calendarLinksFor(userId: string): Promise<CalendarLinks | null> {
   const feed = await prisma.calendarFeed.findUnique({ where: { userId } });
   if (!feed) return null;
-  return linksFor(await requestOrigin(), decryptSecret(feed.tokenEnc));
+  const token = tryDecryptSecret(feed.tokenEnc);
+  return token ? linksFor(await requestOrigin(), token) : null;
+}
+
+export async function hasCalendarLink(userId: string): Promise<boolean> {
+  return (await prisma.calendarFeed.count({ where: { userId } })) > 0;
 }
 
 /** Makes the student's calendar link, or a new one in place of the old (which then stops working). */

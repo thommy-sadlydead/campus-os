@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { createSession, destroySession, hashPassword, verifyPassword } from "@/lib/auth";
 import { loginSchema, openRegisterSchema, registerSchema } from "@/lib/account-forms";
 import { inviteCodeMatches, inviteCodeRequired, isSignupOpen } from "@/lib/signup";
+import { newPasswordProblem } from "@/lib/password-rules";
 import { paymentsEnabled } from "@/lib/billing-server";
 import { trialEndFrom } from "@/lib/billing";
 import { safeNextPath } from "@/lib/oauth/oauth";
@@ -73,6 +74,9 @@ export async function registerAction(_prev: AuthActionState, formData: FormData)
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Check the form and try again.", email };
   }
+
+  const passwordProblem = newPasswordProblem(parsed.data.password, parsed.data.email);
+  if (passwordProblem) return { error: passwordProblem, email };
 
   // Checked before looking the email up, so someone without a valid code
   // can't use this form to find out which addresses already have accounts.

@@ -3,6 +3,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { CONNECT_TIMEOUT_MS, IDLE_TIMEOUT_MS, POOL_SIZE, runtimeDatabaseUrl } from "@/lib/db-url";
 import { withDbRetry } from "@/lib/db-retry";
+import { withoutQueryText } from "@/lib/db-errors";
 
 // Standard Next.js dev-mode singleton so hot reload doesn't open a new
 // connection pool on every edit. Queries go through node-postgres with a
@@ -28,7 +29,9 @@ function createClient(): PrismaClient {
   return client.$extends({
     query: {
       $allOperations({ args, query }) {
-        return withDbRetry(() => query(args));
+        return withDbRetry(() => query(args)).catch((err: unknown) => {
+          throw process.env.NODE_ENV === "production" ? withoutQueryText(err) : err;
+        });
       },
     },
   }) as unknown as PrismaClient;

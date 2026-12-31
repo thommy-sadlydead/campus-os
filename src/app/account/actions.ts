@@ -3,17 +3,26 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { hasCalendarLink } from "@/lib/calendar-feed-server";
 import { destroyOtherSessions, destroySession, hashPassword, requireUser, verifyPassword } from "@/lib/auth";
 import { revokeAllGrants, revokeApp } from "@/lib/oauth/oauth-server";
 import { changePasswordSchema, DELETE_CONFIRMATION_WORD } from "@/lib/account-forms";
-import { deleteUserAndData } from "@/lib/account-deletion";
+import { deleteUserAndData, SubscriptionNotCanceledError } from "@/lib/account-deletion";
 import { revokeExtensionAccess } from "@/lib/lms/extension-auth";
 import { RATE_LIMITS, claimRateLimit, clearRateLimit, consumeRateLimit } from "@/lib/rate-limit";
+import { newPasswordProblem } from "@/lib/password-rules";
 import { freeAccessCodeMatches, isAppRequest, paymentsEnabled } from "@/lib/billing-server";
 import { normalizeFeatures } from "@/lib/features";
 import { availableFeatures, featuresFor } from "@/lib/features-server";
 
-export type AccountActionState = { error?: string; success?: string } | undefined;
+export type AccountActionState =
+  | {
+      error?: string;
+      success?: string;
+      /** The student has a calendar link, which a new password doesn't replace (CalendarLinkNote). */
+      hasCalendarLink?: boolean;
+    }
+  | undefined;
 
 const TOO_MANY_ATTEMPTS = "Too many wrong passwords. Wait 15 minutes and try again.";
 
@@ -42,6 +51,9 @@ export async function changePasswordAction(_prev: AccountActionState, formData: 
     return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
   }
 
+  const problem = newPasswordProblem(parsed.data.newPassword, user.email);
+  if (problem) return { error: problem };
+
   const failure = await checkCurrentPassword(user, parsed.data.currentPassword);
   if (failure) return failure;
 
@@ -53,7 +65,10 @@ export async function changePasswordAction(_prev: AccountActionState, formData: 
   await destroyOtherSessions(user.id);
   await revokeAllGrants(user.id);
   await revokeExtensionAccess(user.id);
-  return { success: "Password changed. Any other devices and connected apps were signed out." };
+  return {
+    success: "Password changed. Any other devices and connected apps were signed out.",
+    hasCalendarLink: await hasCalendarLink(user.id),
+  };
 }
 
 export async function deleteAccountAction(_prev: AccountActionState, formData: FormData): Promise<AccountActionState> {
@@ -68,6 +83,12 @@ export async function deleteAccountAction(_prev: AccountActionState, formData: F
   try {
     await deleteUserAndData(user.id);
   } catch (err) {
+    if (err instanceof SubscriptionNotCanceledError) {
+      return {
+        error:
+          "Your website subscription couldn't be canceled, so your account wasn't deleted. Please try again in a few minutes. If it keeps happening, write to us from Help and support.",
+      };
+    }
     console.error("Account deletion failed:", err);
     return { error: "Something went wrong and your account wasn't deleted. Please try again." };
   }

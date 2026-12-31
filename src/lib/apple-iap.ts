@@ -118,6 +118,18 @@ export interface AppleNotification {
 }
 
 /**
+ * Whether a record is older news than what's saved, so it must not replace it.
+ * Records stay validly signed for good, so one from before a refund (whose
+ * saved end is the moment of the refund) would otherwise bring it back; and a
+ * refund for an earlier period doesn't end the one that's paid for now.
+ */
+export function isStaleAppleRecord(tx: AppleTransaction, saved: { status: string; currentPeriodEnd: Date } | null): boolean {
+  if (!saved) return false;
+  if (tx.revocationDate) return saved.status === "active" && (tx.expiresDate ?? 0) < saved.currentPeriodEnd.getTime();
+  return saved.status === "canceled" && (tx.signedDate ?? 0) <= saved.currentPeriodEnd.getTime();
+}
+
+/**
  * A subscription's state from its latest transaction (and renewal info,
  * when a notification brings it). Null for anything that isn't one of
  * this app's subscriptions.

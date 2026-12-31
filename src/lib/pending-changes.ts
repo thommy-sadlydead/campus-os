@@ -1,6 +1,16 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { ENTITY_FIELDS, decideChangeOutcome, isAllowedField, type EntityType } from "@/lib/change-rules";
+import {
+  ENTITY_FIELDS,
+  decideChangeOutcome,
+  isAllowedField,
+  isDateField,
+  isDayOnly,
+  isUsableValue,
+  parseEmailDate,
+  type EntityType,
+} from "@/lib/change-rules";
+import { dayKey } from "@/lib/time";
 
 export type { EntityType };
 export { ENTITY_FIELDS };
@@ -8,17 +18,14 @@ export { ENTITY_FIELDS };
 // The conflict-resolution engine behind "email never overwrites your
 // schedule/assignments directly." Every fact an email-intelligence pass
 // finds comes through proposeChange() here, which uses decideChangeOutcome
-// (src/lib/change-rules.ts) to pick one of three outcomes:
+// (src/lib/change-rules.ts) to pick one of two outcomes:
 //
 //   1. The field already holds the same value -> nothing to do. Logged as
 //      an already-resolved PendingChange for the record ("confirmed"),
 //      but never surfaced as something the student needs to act on.
-//   2. The field is empty on our side (Canvas never had it) -> genuinely
-//      unambiguous new information, applied immediately. Still logged, so
-//      there's a visible trail of what changed and why.
-//   3. The field holds a *different* value -> a real conflict. Always
-//      PENDING, always shown to the student with both versions, never
-//      auto-applied.
+//   2. Anything else, an empty field included -> PENDING, shown to the
+//      student, never applied until they accept it. An email's sender is
+//      only a claim, so no email is trusted to fill in a date by itself.
 //
 // A proposal for a brand-new record (entityId === null — an exam or
 // assignment Canvas doesn't list at all) is always PENDING too: creating a
@@ -62,10 +69,10 @@ export async function getCurrentFieldValue(entityType: EntityType, entityId: str
   }
 }
 
-async function applyFieldValue(entityType: EntityType, entityId: string, field: string, value: string): Promise<void> {
+async function applyFieldValue(entityType: EntityType, entityId: string, field: string, value: string, tz: string): Promise<void> {
   const dateValue = () => {
-    const d = new Date(value);
-    if (isNaN(d.getTime())) throw new Error(`"${value}" isn't a valid date for ${field}.`);
+    const d = parseEmailDate(value, tz);
+    if (!d) throw new Error(`"${value}" isn't a valid date for ${field}.`);
     return d;
   };
   const numberValue = () => {
@@ -120,12 +127,23 @@ export interface ProposeChangeInput {
   field: string;
   newValueText: string;
   newRecordName?: string; // required context when entityId is null
+  timeZone: string; // the student's, for a date the email gives without one
 }
 
-export async function proposeChange(input: ProposeChangeInput): Promise<void> {
-  if (!isAllowedField(input.entityType, input.field)) {
-    throw new Error(`"${input.field}" isn't a field email intelligence is allowed to touch on ${input.entityType}.`);
+export async function proposeChange(proposed: ProposeChangeInput): Promise<void> {
+  if (!isAllowedField(proposed.entityType, proposed.field)) {
+    throw new Error(`"${proposed.field}" isn't a field email intelligence is allowed to touch on ${proposed.entityType}.`);
   }
+
+  // Dates are kept as exact moments, so what the student is shown, what it's
+  // compared with and what gets saved can't differ.
+  const input = { ...proposed };
+  if (isDateField(input.field)) {
+    const at = parseEmailDate(input.newValueText, input.timeZone);
+    if (!at) return; // asking about a date we can't read would only fail when it's accepted
+    input.newValueText = at.toISOString();
+  }
+  if (!isUsableValue(input.field, input.newValueText)) return;
 
   if (input.entityId === null) {
     // New record — always requires a human decision.
@@ -149,6 +167,10 @@ export async function proposeChange(input: ProposeChangeInput): Promise<void> {
   }
 
   const oldValueText = await getCurrentFieldValue(input.entityType, input.entityId, input.field);
+  // An email that only names the day agrees with any time on that day.
+  if (oldValueText && isDateField(input.field) && isDayOnly(proposed.newValueText)) {
+    if (dayKey(new Date(oldValueText), input.timeZone) === proposed.newValueText.trim()) input.newValueText = oldValueText;
+  }
   const outcome = decideChangeOutcome(oldValueText, input.newValueText, input.field);
 
   if (outcome === "same") {
@@ -172,28 +194,7 @@ export async function proposeChange(input: ProposeChangeInput): Promise<void> {
     return;
   }
 
-  if (outcome === "auto-apply") {
-    // Genuinely new information Canvas never had — unambiguous, apply now.
-    await applyFieldValue(input.entityType, input.entityId, input.field, input.newValueText);
-    await prisma.pendingChange.create({
-      data: {
-        userId: input.userId,
-        classId: input.classId,
-        sourceEmailId: input.sourceEmailId,
-        entityType: input.entityType,
-        entityId: input.entityId,
-        field: input.field,
-        oldValueText,
-        newValueText: input.newValueText,
-        reason: `Canvas didn't have this — added automatically from ${input.sourceLabel}.`,
-        status: "ACCEPTED",
-        resolvedAt: new Date(),
-      },
-    });
-    return;
-  }
-
-  // A real conflict — always ask.
+  // Something new or different — always ask.
   await prisma.pendingChange.create({
     data: {
       userId: input.userId,
@@ -204,13 +205,21 @@ export async function proposeChange(input: ProposeChangeInput): Promise<void> {
       field: input.field,
       oldValueText,
       newValueText: input.newValueText,
-      reason: `${input.sourceLabel} disagrees with what's currently on file.`,
+      reason: oldValueText
+        ? `${input.sourceLabel} disagrees with what's currently on file.`
+        : `${input.sourceLabel} has something that isn't on file yet.`,
       status: "PENDING",
     },
   });
 }
 
-export async function resolvePendingChange(id: string, userId: string, decision: "accept" | "reject"): Promise<void> {
+/** `timeZone` is for changes saved before proposeChange stored exact moments. */
+export async function resolvePendingChange(
+  id: string,
+  userId: string,
+  decision: "accept" | "reject",
+  timeZone: string
+): Promise<void> {
   const change = await prisma.pendingChange.findUnique({ where: { id } });
   if (!change || change.userId !== userId) throw new Error("Not found.");
   if (change.status !== "PENDING") return; // already resolved — no-op, not an error
@@ -222,21 +231,29 @@ export async function resolvePendingChange(id: string, userId: string, decision:
 
   const entityType = change.entityType as EntityType;
   if (change.entityId) {
-    await applyFieldValue(entityType, change.entityId, change.field, change.newValueText ?? "");
+    await applyFieldValue(entityType, change.entityId, change.field, change.newValueText ?? "", timeZone);
   } else {
-    await createNewEntity(entityType, change.classId, change.field, change.newValueText ?? "");
+    await createNewEntity(entityType, change.classId, change.field, change.newValueText ?? "", timeZone);
   }
   await prisma.pendingChange.update({ where: { id }, data: { status: "ACCEPTED", resolvedAt: new Date() } });
 }
 
-async function createNewEntity(entityType: EntityType, classId: string | null, field: string, value: string): Promise<void> {
+async function createNewEntity(
+  entityType: EntityType,
+  classId: string | null,
+  field: string,
+  value: string,
+  tz: string
+): Promise<void> {
   if (!classId) throw new Error("A new record needs a class to attach to.");
+  const at = isDateField(field) ? parseEmailDate(value, tz) : null;
+  if (isDateField(field) && !at) throw new Error(`"${value}" isn't a valid date for ${field}.`);
   if (entityType === "Exam") {
     await prisma.exam.create({
       data: {
         classId,
         name: field === "name" ? value : "Exam (from email)",
-        examAt: field === "examAt" ? new Date(value) : null,
+        examAt: field === "examAt" ? at : null,
       },
     });
   } else if (entityType === "Assignment") {
@@ -244,7 +261,7 @@ async function createNewEntity(entityType: EntityType, classId: string | null, f
       data: {
         classId,
         name: field === "name" ? value : "Assignment (from email)",
-        dueAt: field === "dueAt" ? new Date(value) : null,
+        dueAt: field === "dueAt" ? at : null,
       },
     });
   } else if (entityType === "ScheduleEvent") {

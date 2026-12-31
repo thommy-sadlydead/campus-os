@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { findByHint } from "@/lib/change-rules";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret } from "@/lib/crypto";
@@ -8,7 +9,7 @@ import { revokeGoogleToken } from "@/lib/google-oauth";
 import { getValidAccessToken, listMessageIds, getMessage, type GmailMessageSummary } from "@/lib/gmail";
 import { classifyEmail, type ClassificationResult, type ExtractedFact } from "@/lib/email-intelligence";
 import { looksLikeNewsletter, SPECIFIC_CATEGORIES } from "@/lib/email-classify-heuristic";
-import { hasAiConsent } from "@/lib/ai-consent";
+import { emailAiChoice } from "@/lib/ai-consent";
 import { proposeChange, resolvePendingChange, type EntityType } from "@/lib/pending-changes";
 
 /** Best-effort match of an extracted fact's free-text hint to an existing record in the class. */
@@ -16,26 +17,11 @@ async function findEntityId(entityType: EntityType, classId: string, hint: strin
   if (entityType === "Class") return classId;
   if (!hint) return null;
 
-  const words = hint
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((w) => w.length >= 4);
-
   if (entityType === "Exam") {
-    const exams = await prisma.exam.findMany({ where: { classId } });
-    const match = exams.find((e) => {
-      const name = e.name.toLowerCase();
-      return name.includes(hint.toLowerCase()) || words.some((w) => name.includes(w));
-    });
-    return match?.id ?? null;
+    return findByHint(await prisma.exam.findMany({ where: { classId }, select: { id: true, name: true } }), hint)?.id ?? null;
   }
   if (entityType === "Assignment") {
-    const assignments = await prisma.assignment.findMany({ where: { classId } });
-    const match = assignments.find((a) => {
-      const name = a.name.toLowerCase();
-      return name.includes(hint.toLowerCase()) || words.some((w) => name.includes(w));
-    });
-    return match?.id ?? null;
+    return findByHint(await prisma.assignment.findMany({ where: { classId }, select: { id: true, name: true } }), hint)?.id ?? null;
   }
   if (entityType === "ScheduleEvent") {
     const first = await prisma.scheduleEvent.findFirst({ where: { classId } });
@@ -44,7 +30,7 @@ async function findEntityId(entityType: EntityType, classId: string, hint: strin
   return null;
 }
 
-async function processFacts(userId: string, classId: string, sourceEmailId: string, sourceLabel: string, facts: ExtractedFact[]) {
+async function processFacts(userId: string, classId: string, sourceEmailId: string, sourceLabel: string, facts: ExtractedFact[], timeZone: string) {
   for (const fact of facts) {
     try {
       if (fact.isNewRecord) {
@@ -58,6 +44,7 @@ async function processFacts(userId: string, classId: string, sourceEmailId: stri
           field: fact.field,
           newValueText: fact.newValue,
           newRecordName: fact.newRecordName,
+          timeZone,
         });
         continue;
       }
@@ -72,6 +59,7 @@ async function processFacts(userId: string, classId: string, sourceEmailId: stri
         entityId,
         field: fact.field,
         newValueText: fact.newValue,
+        timeZone,
       });
     } catch {
       // One malformed fact shouldn't stop the rest of the sync.
@@ -160,7 +148,7 @@ export async function syncEmailAction(): Promise<SyncEmailResult> {
   let saved = 0;
   let attempted = 0;
   const deadline = Date.now() + SYNC_TIME_BUDGET_MS;
-  const useAi = hasAiConsent(user);
+  const useAi = emailAiChoice(user, account) === "allowed";
   const toRead = newIds.slice(0, MAX_NEW_PER_SYNC);
 
   // Read and classify a few at a time; save one at a time, so two emails
@@ -172,7 +160,7 @@ export async function syncEmailAction(): Promise<SyncEmailResult> {
       chunk.map(async (id): Promise<{ msg: GmailMessageSummary; result: ClassificationResult } | null> => {
         try {
           const msg = await getMessage(accessToken, id);
-          return { msg, result: await classifyEmail(msg, classes, { useAi }) };
+          return { msg, result: await classifyEmail(msg, classes, { useAi, timeZone: user.timezone }) };
         } catch {
           return null; // not saved, so the next sync tries it again
         }
@@ -211,7 +199,7 @@ export async function syncEmailAction(): Promise<SyncEmailResult> {
       if (result.relevant && result.classId && result.confidence >= 0.55 && result.facts.length > 0) {
         const sourceLabel = `an email from ${msg.fromName || msg.fromAddress}`;
         const before = await prisma.pendingChange.count({ where: { sourceEmailId: email.id } });
-        await processFacts(user.id, result.classId, email.id, sourceLabel, result.facts);
+        await processFacts(user.id, result.classId, email.id, sourceLabel, result.facts, user.timezone);
         const after = await prisma.pendingChange.count({ where: { sourceEmailId: email.id } });
         changesProposed += after - before;
       }
@@ -235,6 +223,21 @@ export async function syncEmailAction(): Promise<SyncEmailResult> {
   return { ok: true, message, fetched: saved, remaining, relevant: relevantCount, changesProposed };
 }
 
+/** Whether AI may sort this student's inbox: the one-time ask, and the switch on the Email page. */
+export async function setEmailAiSortingAction(allow: boolean): Promise<{ error?: string }> {
+  const user = await requireUser();
+  try {
+    await prisma.emailAccount.updateMany({ where: { userId: user.id }, data: { aiSorting: allow === true } });
+  } catch (err) {
+    console.error("Saving the email AI choice failed:", err);
+    return { error: "That didn't save. Try again." };
+  }
+  revalidatePath("/email");
+  revalidatePath("/dashboard");
+  return {};
+}
+
+/** Also run by "Delete saved emails", for an account disconnected before this deleted them. */
 export async function disconnectEmailAction(): Promise<void> {
   const user = await requireUser();
   const account = await prisma.emailAccount.findUnique({ where: { userId: user.id } });
@@ -248,13 +251,20 @@ export async function disconnectEmailAction(): Promise<void> {
       console.error("Gmail revoke on disconnect failed:", err);
     }
   }
-  await prisma.emailAccount.delete({ where: { userId: user.id } }).catch(() => {});
+  // The saved emails go with the connection, along with suggestions from them
+  // still waiting for an answer. Changes already accepted stay in the classes.
+  await prisma.$transaction([
+    prisma.emailAccount.deleteMany({ where: { userId: user.id } }),
+    prisma.pendingChange.deleteMany({ where: { userId: user.id, status: "PENDING", sourceEmailId: { not: null } } }),
+    prisma.email.deleteMany({ where: { userId: user.id } }),
+  ]);
   revalidatePath("/email");
+  revalidatePath("/dashboard");
 }
 
 export async function resolvePendingChangeAction(id: string, decision: "accept" | "reject"): Promise<void> {
   const user = await requireUser();
-  await resolvePendingChange(id, user.id, decision);
+  await resolvePendingChange(id, user.id, decision, user.timezone);
   revalidatePath("/email");
   revalidatePath("/dashboard");
   revalidatePath("/classes");

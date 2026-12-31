@@ -6,9 +6,11 @@ import { SyncButton } from "@/components/email/SyncButton";
 import { PendingChangesQueue } from "@/components/email/PendingChangesQueue";
 import { InboxFeed } from "@/components/email/InboxFeed";
 import { ConnectGmailButton } from "@/components/email/ConnectGmailButton";
-import { disconnectEmailAction } from "@/app/email/actions";
+import { DisconnectGmailButton } from "@/components/email/DisconnectGmailButton";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { CheckCircleIcon, MailIcon } from "@/components/icons";
+import { emailAiChoice } from "@/lib/ai-consent";
+import { EmailAiAsk, EmailAiStatus } from "@/components/email/EmailAi";
 import { gmailOpenTo } from "@/lib/gmail-access";
 
 // syncEmailAction (run from SyncButton) reads and classifies up to 60
@@ -26,6 +28,15 @@ export default async function EmailPage({
 
   const account = await prisma.emailAccount.findUnique({ where: { userId: user.id } });
 
+  // Disconnecting used to keep the saved emails, with no way to remove them.
+  const savedEmails = account ? 0 : await prisma.email.count({ where: { userId: user.id } });
+  const leftovers = savedEmails > 0 && (
+    <div className="card card-pad mt-4 flex max-w-2xl flex-wrap items-center justify-between gap-3">
+      <p className="text-sm text-ink-soft">Emails saved from your earlier Gmail connection are still here.</p>
+      <DisconnectGmailButton leftovers />
+    </div>
+  );
+
   // Gmail sign-in is limited to Google's test users until Google verifies
   // the app (src/lib/gmail-access.ts); anyone else would hit "Access blocked".
   if (!account && !gmailOpenTo(user.email)) {
@@ -42,6 +53,7 @@ export default async function EmailPage({
             school&apos;s course site, which you can connect under Connect classes.
           </p>
         </div>
+        {leftovers}
       </AppShell>
     );
   }
@@ -77,10 +89,13 @@ export default async function EmailPage({
           </ul>
           <ConnectGmailButton className="btn btn-primary btn-lg" />
         </div>
+
+        {leftovers}
       </AppShell>
     );
   }
 
+  const aiChoice = emailAiChoice(user, account);
   const [pendingChangesRaw, emailsRaw] = await Promise.all([
     prisma.pendingChange.findMany({
       where: { userId: user.id, status: "PENDING" },
@@ -95,6 +110,16 @@ export default async function EmailPage({
       take: 50,
     }),
   ]);
+
+  // Which exam or assignment each change is about.
+  const changed = { id: { in: pendingChangesRaw.flatMap((c) => c.entityId ?? []) }, class: { userId: user.id } };
+  const named = (
+    await Promise.all([
+      prisma.exam.findMany({ where: changed, select: { id: true, name: true } }),
+      prisma.assignment.findMany({ where: changed, select: { id: true, name: true } }),
+    ])
+  ).flat();
+  const recordNames = new Map(named.map((r) => [r.id, r.name]));
 
   return (
     <AppShell active="/email" userName={user.name ?? user.email}>
@@ -115,14 +140,15 @@ export default async function EmailPage({
                   : "Never synced yet"
               }
             />
-            <form action={disconnectEmailAction}>
-              <button className="btn btn-ghost btn-sm hover:bg-danger-soft hover:text-danger">Disconnect</button>
-            </form>
+            <DisconnectGmailButton />
           </>
         }
       />
 
+      {aiChoice === "ask" && <EmailAiAsk />}
+
       <PendingChangesQueue
+        timeZone={user.timezone}
         changes={pendingChangesRaw.map((c) => ({
           id: c.id,
           entityType: c.entityType,
@@ -132,13 +158,17 @@ export default async function EmailPage({
           newValueText: c.newValueText,
           reason: c.reason,
           className: c.class?.name ?? null,
+          recordName: (c.entityId && recordNames.get(c.entityId)) || null,
           sourceSubject: c.sourceEmail?.subject ?? null,
+          sourceAddress: c.sourceEmail?.fromAddress ?? null,
           sourceGmailId: c.sourceEmail?.gmailMessageId ?? null,
         }))}
       />
 
       <h2 className="mb-3 text-sm font-semibold text-ink">Academic feed</h2>
+      {(aiChoice === "allowed" || aiChoice === "declined") && <EmailAiStatus allowed={aiChoice === "allowed"} />}
       <InboxFeed
+        timeZone={user.timezone}
         emails={emailsRaw.map((e) => ({
           id: e.id,
           subject: e.subject,

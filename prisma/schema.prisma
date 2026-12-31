@@ -85,6 +85,7 @@ model User {
   extensionPairings   ExtensionPairing[]
   extensionTokens     ExtensionToken[]
   schoolRequests      SchoolAccessRequest[]
+  noticesSeen         NoticeSeen[]
 
   @@index([appleAccountToken])
   @@index([stripeCustomerId])
@@ -200,6 +201,18 @@ model ScheduleEvent {
   class Class @relation(fields: [classId], references: [id], onDelete: Cascade)
 
   @@index([classId])
+}
+
+// When a student pressed "Got it" on a notice about a price or terms change.
+// noticeId is a Notice's id in src/lib/notices.ts.
+model NoticeSeen {
+  userId   String
+  noticeId String
+  seenAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, noticeId])
 }
 
 // A student's class meetings as a calendar subscription, at
@@ -576,6 +589,9 @@ model EmailAccount {
   scope            String?
   connectedAt      DateTime  @default(now())
   lastSyncedAt     DateTime?
+  // The student's answer when asked whether AI may sort this inbox (see
+  // emailAiChoice in src/lib/ai-consent.ts). Null: not asked, or no answer yet.
+  aiSorting        Boolean?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -612,8 +628,7 @@ model Email {
 
 // The conflict-resolution queue: email intelligence NEVER writes directly
 // into Class/ScheduleEvent/Assignment/Exam. It proposes a change here, and
-// only a user decision (or an unambiguous new-value-with-no-existing-value
-// case) applies it.
+// only a user decision applies it.
 //
 // `status` is a String, not a Prisma enum — see the note above
 // Assignment.status. Application-level values: "PENDING" | "ACCEPTED" |

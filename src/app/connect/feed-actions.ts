@@ -3,8 +3,16 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { consumeRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
-import { getLmsConnection, readCredentials, readSettings, runLmsSync, saveLmsConnection } from "@/lib/lms/connections";
+import { consumeRateLimit, RATE_LIMITS, SYNC_LIMIT_MESSAGE } from "@/lib/rate-limit";
+import {
+  getLmsConnection,
+  readCredentials,
+  readSettings,
+  runLmsSync,
+  saveLmsConnection,
+  unreadableMessage,
+  UnreadableCredentialsError,
+} from "@/lib/lms/connections";
 import { mergeCourseChoices, type FeedCourseSettings } from "@/lib/lms/feed-courses";
 import { analyzeFeedsForUser, FeedError, loadFeeds, MAX_FEEDS, previewCourses, type FeedCoursePreview, type FeedCredentials } from "@/lib/lms/feed-sync";
 import { isFeedProvider, LMS_PROVIDER_INFO, type FeedProvider } from "@/lib/lms/providers";
@@ -143,11 +151,13 @@ export async function previewSavedFeedAction(provider: string): Promise<FeedPrev
   if (!isFeedProvider(provider)) return { error: "Unknown connection." };
   const connection = await getLmsConnection(user.id, provider);
   if (!connection) return { error: `${LMS_PROVIDER_INFO[provider].name} isn't connected.` };
+  if (!(await consumeRateLimit(`lms-sync:${user.id}`, RATE_LIMITS.lmsSync))) return { error: SYNC_LIMIT_MESSAGE };
   try {
     const { feedUrls } = readCredentials<FeedCredentials>(connection.credentialsEnc);
     const result = await preview(user.id, provider, feedUrls, user.timezone);
     return { ...result, choices: readSettings<FeedCourseSettings>(connection.settings, { courses: {} }).courses };
   } catch (err) {
+    if (err instanceof UnreadableCredentialsError) return { error: unreadableMessage(provider) };
     return { error: describe(err) };
   }
 }
@@ -162,6 +172,7 @@ export async function saveFeedCoursesAction(provider: string, choices: unknown):
   if (!isFeedProvider(provider)) return { error: "Unknown connection." };
   const connection = await getLmsConnection(user.id, provider);
   if (!connection) return { error: `${LMS_PROVIDER_INFO[provider].name} isn't connected.` };
+  if (!(await consumeRateLimit(`lms-sync:${user.id}`, RATE_LIMITS.lmsSync))) return { error: SYNC_LIMIT_MESSAGE };
   const made = cleanChoices(choices);
   const settings = mergeCourseChoices(readSettings<FeedCourseSettings>(connection.settings, { courses: {} }), made);
   await prisma.lmsConnection.update({ where: { id: connection.id }, data: { settings: JSON.stringify(settings) } });

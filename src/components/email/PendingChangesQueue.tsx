@@ -1,5 +1,7 @@
 import { resolvePendingChangeAction } from "@/app/email/actions";
 import { AlertIcon } from "@/components/icons";
+import { formatInTimeZone } from "date-fns-tz";
+import { isDateField, parseEmailDate } from "@/lib/change-rules";
 
 export interface PendingChangeRow {
   id: string;
@@ -10,18 +12,19 @@ export interface PendingChangeRow {
   newValueText: string | null;
   reason: string | null;
   className: string | null;
+  /** The exam or assignment it's about. */
+  recordName: string | null;
   sourceSubject: string | null;
+  /** The real address, because anyone can write any name on an email. */
+  sourceAddress: string | null;
   sourceGmailId: string | null;
 }
 
-function formatValue(field: string, value: string | null): string {
+function formatValue(field: string, value: string | null, tz: string): string {
   if (!value) return "(nothing on file)";
-  if (field === "examAt" || field === "dueAt") {
-    const d = new Date(value);
-    if (!isNaN(d.getTime())) {
-      return d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    }
-  }
+  // Read the same way as when it's saved, so the time shown is the time saved.
+  const at = isDateField(field) ? parseEmailDate(value, tz) : null;
+  if (at) return formatInTimeZone(at, tz, "EEE, MMM d, h:mm a");
   return value;
 }
 
@@ -38,7 +41,7 @@ const FIELD_LABEL: Record<string, string> = {
   currentGrade: "current grade",
 };
 
-export function PendingChangesQueue({ changes }: { changes: PendingChangeRow[] }) {
+export function PendingChangesQueue({ changes, timeZone }: { changes: PendingChangeRow[]; timeZone: string }) {
   if (changes.length === 0) return null;
 
   return (
@@ -51,7 +54,7 @@ export function PendingChangesQueue({ changes }: { changes: PendingChangeRow[] }
             <span className="badge bg-surface tabular-nums text-warn">{changes.length}</span>
           </h2>
           <p className="mt-0.5 text-[13px] text-ink-soft">
-            Email never overwrites your schedule automatically — these conflict with what's already on file.
+            Email never changes your schedule on its own. Check who sent each one before you use it.
           </p>
         </div>
       </header>
@@ -75,25 +78,39 @@ export function PendingChangesQueue({ changes }: { changes: PendingChangeRow[] }
               {isNewRecord ? (
                 <p className="text-sm leading-relaxed text-ink-soft">
                   {c.className && <span className="font-semibold text-ink">{c.className}: </span>}
-                  {c.reason} {emailLink} proposed: <span className="font-semibold text-ink">{formatValue(c.field, c.newValueText)}</span>.
+                  {c.reason} {emailLink} proposed: <span className="font-semibold text-ink">{formatValue(c.field, c.newValueText, timeZone)}</span>.
                 </p>
               ) : (
                 <p className="text-sm leading-relaxed text-ink-soft">
                   {c.className && <span className="font-semibold text-ink">{c.className}: </span>}
-                  Your {FIELD_LABEL[c.field] ?? c.field} says{" "}
-                  <span className="font-semibold text-ink">{formatValue(c.field, c.oldValueText)}</span>, but {emailLink} says{" "}
-                  <span className="font-semibold text-ink">{formatValue(c.field, c.newValueText)}</span>. Which should I use?
+                  {c.oldValueText ? "Your" : "There's no"} {FIELD_LABEL[c.field] ?? c.field}
+                  {!c.oldValueText && " on file"}
+                  {c.recordName && (
+                    <>
+                      {" "}
+                      for <span className="font-semibold text-ink">{c.recordName}</span>
+                    </>
+                  )}
+                  {c.oldValueText && (
+                    <>
+                      {" "}
+                      says <span className="font-semibold text-ink">{formatValue(c.field, c.oldValueText, timeZone)}</span>
+                    </>
+                  )}
+                  , but {emailLink} says{" "}
+                  <span className="font-semibold text-ink">{formatValue(c.field, c.newValueText, timeZone)}</span>. {c.oldValueText ? "Which should I use?" : "Add it?"}
                 </p>
               )}
-              <div className="mt-3 flex gap-2">
+              {c.sourceAddress && <p className="mt-1 break-all text-[13px] text-ink-soft">Sent by {c.sourceAddress}</p>}
+              <div className="mt-3 flex flex-wrap gap-2">
                 <form action={resolvePendingChangeAction.bind(null, c.id, "accept")}>
                   <button className="btn btn-primary btn-sm">
-                    {isNewRecord ? "Add it" : "Use the email's version"}
+                    {c.oldValueText ? "Use the email's version" : "Add it"}
                   </button>
                 </form>
                 <form action={resolvePendingChangeAction.bind(null, c.id, "reject")}>
                   <button className="btn btn-secondary btn-sm">
-                    {isNewRecord ? "Ignore" : "Keep what I have"}
+                    {c.oldValueText ? "Keep what I have" : "Ignore"}
                   </button>
                 </form>
               </div>

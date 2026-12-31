@@ -3,13 +3,15 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { encryptSecret, decryptSecret } from "@/lib/crypto";
+import { encryptSecret, savedCanvasToken } from "@/lib/crypto";
 import {
   canvasRejectedToken,
   describeCanvasConnectError,
   describeCanvasSyncError,
   fetchActiveCourses,
+  isStaffOnlyCourse,
   type CanvasConfig,
+  type CanvasCourse,
 } from "@/lib/canvas";
 import { syncCanvasForUser } from "@/lib/canvas-sync";
 import { gradesOn } from "@/lib/grade-records";
@@ -17,10 +19,12 @@ import { canvasMaterialsSource } from "@/lib/canvas-materials-sync";
 import { advanceMaterialSync, queueCourseMaterialSync, type CourseSyncProgress } from "@/lib/materials-sync";
 import { failedReport, summarizeReport, type SyncReport } from "@/lib/lms/report";
 import { hasAiConsent } from "@/lib/ai-consent";
-import { consumeRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { consumeRateLimit, RATE_LIMITS, SYNC_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { assertPublicHost, SafeFetchError } from "@/lib/lms/safe-fetch";
 
 export type { CourseSyncProgress };
+
+const staffOnlyIds = (courses: CanvasCourse[]) => courses.filter(isStaffOnlyCourse).map((c) => String(c.id));
 
 function revalidateSyncedPages() {
   revalidatePath("/connect/canvas");
@@ -72,8 +76,9 @@ export async function connectCanvasAction(
   // Verify the token actually works before saving anything — a typo'd URL
   // or an expired/revoked token should fail right here with a clear
   // message, not get saved and only fail later on the first "Sync now".
+  let staffOnly: string[];
   try {
-    await fetchActiveCourses(cfg);
+    staffOnly = staffOnlyIds(await fetchActiveCourses(cfg));
   } catch (err) {
     console.error("Canvas connect check failed:", err);
     return { error: describeCanvasConnectError(err), baseUrl };
@@ -102,7 +107,7 @@ export async function connectCanvasAction(
     // immediately and doesn't block the connect request. The client starts
     // polling continueCanvasMaterialSyncAction right after connect
     // succeeds (see MaterialSyncPanel) to actually advance it.
-    await queueCourseMaterialSync(prisma, user.id, "canvas").catch((err) =>
+    await queueCourseMaterialSync(prisma, user.id, "canvas", staffOnly).catch((err) =>
       console.error("Canvas materials couldn't be queued:", err)
     );
   }
@@ -177,8 +182,9 @@ export async function syncCanvasAction(): Promise<SyncCanvasResult> {
   const user = await requireUser();
   const account = await prisma.canvasAccount.findUnique({ where: { userId: user.id } });
   if (!account) return { ok: false, message: "No Canvas account connected." };
+  if (!(await consumeRateLimit(`lms-sync:${user.id}`, RATE_LIMITS.lmsSync))) return { ok: false, message: SYNC_LIMIT_MESSAGE };
 
-  const cfg: CanvasConfig = { baseUrl: account.baseUrl, token: decryptSecret(account.accessTokenEnc) };
+  const cfg: CanvasConfig = { baseUrl: account.baseUrl, token: savedCanvasToken(account.accessTokenEnc) };
   const report = await runCanvasSync(user.id, cfg);
   revalidateSyncedPages();
   return { ok: !report.error, message: summarizeReport(report) };
@@ -198,7 +204,14 @@ export async function startCanvasMaterialSyncAction(): Promise<{ error?: string 
   const account = await prisma.canvasAccount.findUnique({ where: { userId: user.id } });
   if (!account) return { error: "No Canvas account connected." };
 
-  await queueCourseMaterialSync(prisma, user.id, "canvas");
+  let staffOnly: string[];
+  try {
+    staffOnly = staffOnlyIds(await fetchActiveCourses({ baseUrl: account.baseUrl, token: savedCanvasToken(account.accessTokenEnc) }));
+  } catch (err) {
+    console.error("Canvas courses couldn't be listed:", err);
+    return { error: describeCanvasSyncError(err) };
+  }
+  await queueCourseMaterialSync(prisma, user.id, "canvas", staffOnly);
   revalidatePath("/connect/canvas");
   return {};
 }
@@ -215,9 +228,10 @@ export async function continueCanvasMaterialSyncAction(): Promise<CourseSyncProg
   const account = await prisma.canvasAccount.findUnique({ where: { userId: user.id } });
   if (!account) return [];
 
-  const cfg: CanvasConfig = { baseUrl: account.baseUrl, token: decryptSecret(account.accessTokenEnc) };
+  const cfg: CanvasConfig = { baseUrl: account.baseUrl, token: savedCanvasToken(account.accessTokenEnc) };
   const progress = await advanceMaterialSync(prisma, canvasMaterialsSource(cfg), user.id, {
     readScansWithAi: hasAiConsent(user),
+    userId: user.id,
   });
   // So a class page opened after (or during) a sync shows newly-imported
   // materials right away instead of a stale cached render.

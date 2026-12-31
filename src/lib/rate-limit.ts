@@ -35,6 +35,9 @@ export const RATE_LIMITS = {
   // breakdowns. Questions to the AI helper also have their own, lower limit
   // (src/lib/question-limit.ts).
   ai: { limit: 200, windowMs: DAY },
+  // Scanned PDFs read by AI during a materials sync, whichever LMS they came
+  // from. One over the limit is stored as not read yet; a later sync tries it.
+  scan: { limit: 40, windowMs: DAY },
   // Refreshing Canvas grades after Today loads (src/lib/grades-server.ts):
   // once every six hours at most, per account.
   gradesRefresh: { limit: 1, windowMs: 6 * 60 * MINUTE },
@@ -45,6 +48,9 @@ export const RATE_LIMITS = {
   extensionPair: { limit: 20, windowMs: 15 * MINUTE },
   extensionPairIp: { limit: 100, windowMs: 15 * MINUTE },
   extensionUpload: { limit: 4000, windowMs: DAY },
+  // Course lists and file lists the extension sends, per account: one, and
+  // one per course, each sync.
+  extensionLists: { limit: 1000, windowMs: DAY },
   // New lectures (each one means an AssemblyAI transcription and a long
   // note-generation call), plus audio upload tokens as a backstop for
   // uploads that never become a lecture.
@@ -55,12 +61,15 @@ export const RATE_LIMITS = {
   // Connecting an LMS or previewing calendar links, per account: each one
   // makes requests to an outside address the student typed in.
   lmsConnect: { limit: 30, windowMs: 60 * MINUTE },
+  // Syncing or rereading what's already connected, per account: the same requests.
+  lmsSync: { limit: 60, windowMs: 60 * MINUTE },
   // ChatGPT or Claude reading an account through the MCP endpoint (src/app/mcp), per
   // account. Each call is a few database reads; this only stops runaways.
   mcp: { limit: 1000, windowMs: DAY },
 } satisfies Record<string, RateLimitRule>;
 
 export const AI_LIMIT_MESSAGE = `You've used the AI features ${RATE_LIMITS.ai.limit} times in the last 24 hours, which is the daily limit. They'll work again tomorrow.`;
+export const SYNC_LIMIT_MESSAGE = "That's a lot of syncs in a short time. Wait a bit and try again.";
 export const LECTURE_LIMIT_MESSAGE = `You've added ${RATE_LIMITS.lecture.limit} lectures in the last 24 hours, which is the daily limit. Try again tomorrow.`;
 
 // Longest window above; rows older than this can never count again. Questions

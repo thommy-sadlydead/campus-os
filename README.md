@@ -382,15 +382,16 @@ data," "everything Canvas already has doesn't need Gmail's confirmation"):
 - **Already matches what's on file** → nothing happens to your data, but
   it's logged as confirmed (visible in the email's history) so you can see
   the professor's email was consistent with Canvas.
-- **Canvas never had this field at all** (e.g. no room set for a class) →
-  applied automatically — there's nothing to conflict with, so asking would
-  just be friction. Still logged, so there's a visible trail of what
-  changed and why.
+- **There's nothing on file yet** (e.g. no room set for a class) → you're
+  asked, with the sender's address. Anyone can send an email under any
+  name, so none fills in a date by itself.
 - **Conflicts with an existing value** → always shown to you, exactly per
   spec: *"Your schedule says the ECON 201 exam is Tuesday, but your
   professor emailed that it was moved to Wednesday. Which should I use?"*
   Nothing is overwritten until you pick one, from the pending-changes queue
   at the top of the Email page (also flagged on the Dashboard).
+- **Times are the student's.** "2 PM" in an email means 2 PM in their time
+  zone, and a day with no time ends at 11:59 PM (`parseEmailDate`).
 - **A whole new exam/assignment Canvas doesn't list at all** → always asks
   too, since creating a new academic record is a bigger deal than filling
   in one field, and the class-matching that got it there is a best-effort
@@ -446,7 +447,7 @@ Two design decisions worth knowing about:
 - **Email never writes directly into your schedule/assignments.** Every
   fact an email-intelligence pass extracts becomes a `PendingChange` row
   first — see [Email intelligence](#email-intelligence) for exactly when
-  that applies automatically vs. asks you.
+  it asks you.
 
 ## Priority engine
 
@@ -789,7 +790,7 @@ Not built — one deliberately flagged gap, unrelated to the phase plan:
   phases 1-4 build: the original 19 on the priority
   engine (urgency bucketing, ranking, the minutes-mode matcher, workload
   summary, the heuristic estimator); 21 from phases 2/4 on
-  `tests/change-rules.test.ts` (the same-value/auto-apply/conflict decision
+  `tests/change-rules.test.ts` (the same-value/ask decision
   behind "email never silently overwrites your schedule") and
   `tests/email-classify-heuristic.test.ts` (class matching and email
   categorization without an API key); and 22 new ones from phase 3 —
@@ -910,9 +911,10 @@ Not built — one deliberately flagged gap, unrelated to the phase plan:
   first 4 hours of each recording transcribed) and audio
   upload tokens per user (20 a day).
 - Account → Delete account removes the user and every row that belongs to
-  them (schema cascades), deletes their lecture audio from Blob and their
+  them (schema cascades), cancels a website subscription first (if Stripe
+  can't, nothing is deleted and the student is asked to try again), deletes their lecture audio from Blob and their
   transcripts from AssemblyAI, and revokes the Gmail grant at Google.
-  Disconnecting Gmail revokes the grant too. AssemblyAI transcripts are also
+  Disconnecting Gmail revokes the grant and deletes the saved emails. AssemblyAI transcripts are also
   deleted as soon as a lecture's transcript text is saved.
 - A calendar link (`CalendarFeed`) is the only key to that student's feed,
   so it's stored like a session token (an HMAC to find it) plus an

@@ -32,6 +32,18 @@ export interface SyncReport {
   needsNewToken?: boolean;
 }
 
+/** What a student reads when Canvas answers 401 to their stored token. */
+export const CANVAS_TOKEN_REFUSED =
+  "Canvas stopped accepting your access token (it may have expired or been deleted). Make a new one in Canvas and paste it on the Canvas page.";
+
+/**
+ * Canvas refused the stored token. Reports saved before `needsNewToken`
+ * existed only carry the message, so that counts too.
+ */
+export function needsNewToken(report: SyncReport | null): boolean {
+  return !!report && (report.needsNewToken === true || !!report.error?.startsWith("Canvas stopped accepting your access token"));
+}
+
 export function emptyReport(provider: LmsProvider, now: Date): SyncReport {
   return { provider, finishedAt: now.toISOString(), classes: [], skipped: [], reopened: [] };
 }

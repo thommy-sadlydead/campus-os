@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { AiMarkdown } from "@/components/AiMarkdown";
 import { MARKDOWN_CLASSNAME, markdownPreview } from "@/lib/markdown";
 import {
   createSectionAction,
@@ -65,7 +66,9 @@ export function NotesBoard({
   const [pending, startTransition] = useTransition();
   const [query, setQuery] = useState("");
   const [newSectionName, setNewSectionName] = useState("");
-  const [openNoteId, setOpenNoteId] = useState<string | null>(focusNoteId ?? null);
+  // A linked note opens in the effect below, so only the browser formats it:
+  // a long one can take seconds, and on the server everyone would wait.
+  const [openNoteId, setOpenNoteId] = useState<string | null>(null);
 
   // Arriving from a lecture's "Edit in Notes": open that note and bring it into view.
   useEffect(() => {
@@ -450,7 +453,11 @@ function NoteCard({
         {labels}
         {note.bodyMarkdown.trim() ? (
           <div className={`mt-3 ${MARKDOWN_CLASSNAME}`}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{note.bodyMarkdown}</ReactMarkdown>
+            {note.madeByAssistant || note.lecture ? (
+              <AiMarkdown>{note.bodyMarkdown}</AiMarkdown>
+            ) : (
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{note.bodyMarkdown}</ReactMarkdown>
+            )}
           </div>
         ) : (
           <button onClick={() => setEditing(true)} className="mt-2 text-sm text-ink-faint hover:text-ink">

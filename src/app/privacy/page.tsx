@@ -45,7 +45,9 @@ export default function PrivacyPage() {
           <ul className="flex list-disc flex-col gap-2 pl-5">
             <li>
               <strong className="text-ink">Your account:</strong> your email address, your password as a bcrypt hash
-              (never the password itself), your time zone, and your name if you add one.
+              (never the password itself), your time zone, your name if you add one,
+              when you allowed AI features, whether you let AI sort your email, and which announcements you&apos;ve
+              closed.
             </li>
             <li>
               <strong className="text-ink">Canvas, if you connect it:</strong> your Canvas address and access token
@@ -111,9 +113,25 @@ export default function PrivacyPage() {
               you again.
             </li>
             <li>
+              <strong className="text-ink">Sign-in and sign-up attempts:</strong> the internet (IP) address and, for a
+              wrong password or a reset request, the email address typed, to stop people guessing passwords or
+              flooding an inbox. They stop counting within a day and are cleared in regular cleanups after that.
+            </li>
+            <li>
+              <strong className="text-ink">Use of limited features:</strong> the times you used features that have a limit,
+              such as asking the AI helper a question or adding a lecture, but not what you asked. They stop counting after a
+              day, or 30 days for questions, and are cleared in regular cleanups after that.
+            </li>
+            <li>
               <strong className="text-ink">Your plan, if you subscribe:</strong> which plan, its status and renewal
               date, and the ID Stripe or Apple uses for the subscription. Campus OS never sees or stores your card
               number.
+            </li>
+            <li>
+              <strong className="text-ink">On your own device:</strong> a cookie that keeps you signed in, short-lived
+              ones while you connect Gmail, and small cookies or settings that remember choices such as &ldquo;Not
+              now&rdquo;. None are used for ads or to follow you on other sites. The iPhone, iPad and Mac app also
+              keeps upcoming reminders, and each recording until it&apos;s uploaded or you delete it.
             </li>
           </ul>
         </Section>
@@ -124,7 +142,12 @@ export default function PrivacyPage() {
               <strong className="text-ink">Vercel</strong> hosts the app and stores lecture audio.
             </li>
             <li>
-              <strong className="text-ink">Prisma Postgres</strong> hosts the database.
+              <strong className="text-ink">Prisma Postgres</strong> hosts the database and keeps snapshots of it for 7
+              days.
+            </li>
+            <li>
+              <strong className="text-ink">GitHub</strong> stores backup copies of the database, encrypted before they get
+              there. GitHub doesn&apos;t have the key that opens them.
             </li>
             <li>
               <strong className="text-ink">Anthropic (Claude)</strong> writes AI answers, lecture notes, flashcards and
@@ -218,13 +241,18 @@ export default function PrivacyPage() {
           <ul className="flex list-disc flex-col gap-2 pl-5">
             <li>
               <strong className="text-ink">Everything:</strong> Account → Delete account. This removes your account
-              and all of its data, deletes your lecture audio and any transcripts still at AssemblyAI, and revokes
+              and all of its data (backups expire a little later; see below), deletes your lecture audio and any transcripts still at AssemblyAI, and revokes
               Campus OS&apos;s Gmail access at Google. It also cancels a subscription bought on the website. One bought
               in the app is billed by Apple, so cancel it in your device&apos;s Settings → your name → Subscriptions.
             </li>
             <li>
-              <strong className="text-ink">Gmail only:</strong> Email → Disconnect deletes the stored tokens and
-              revokes access at Google. You can also remove Campus OS at{" "}
+              <strong className="text-ink">Backups:</strong> copies of the database made before you delete something can
+              still contain it. They&apos;re used only to recover from a failure, and expire on their own: within 7 days
+              at Prisma and within 90 days at GitHub.
+            </li>
+            <li>
+              <strong className="text-ink">Gmail only:</strong> Email → Disconnect deletes the stored tokens and the emails
+              saved in Campus OS, and revokes access at Google. You can also remove Campus OS at{" "}
               <a href="https://myaccount.google.com/permissions" className="underline hover:text-ink">
                 myaccount.google.com/permissions
               </a>
@@ -232,6 +260,7 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong className="text-ink">Canvas only:</strong> Connect → Canvas → Disconnect deletes the stored token.
+              Classes, assignments and files already brought in stay in Campus OS; deleting your account removes them.
               Delete the token in Canvas as well, under Account → Settings → Approved Integrations.
             </li>
             <li>

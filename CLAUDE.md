@@ -245,6 +245,9 @@ no third-party auth.
   `viewport-fit=cover`, so anything fixed to the top or bottom pads itself
   with `env(safe-area-inset-*)`, and floating UI near the bottom (toasts)
   sits above the tab bar on phones.
+- **Price, terms and privacy changes are announced with `src/lib/notices.ts`**
+  before they apply: add one to `NOTICES`, and every page shows it until the
+  student presses "Got it" (kept with the date in `NoticeSeen`).
 - **Style with the design system, not one-off classes.** Colors are tokens
   in `src/app/globals.css` (used as `bg-surface`, `text-ink-soft`, etc.);
   Tailwind's `/opacity` modifiers don't work on them, so use the `-soft`
@@ -314,6 +317,10 @@ no third-party auth.
   - One course failing must not stop the rest: each course is fetched and
     written on its own, and a course whose assignments couldn't load keeps
     what's stored (`assignments: null`) and says why in the report.
+- **Only courses the student takes** (`isStaffOnlyCourse`, `canvas.ts`):
+  a course where every listed Canvas role is teacher, ta or designer isn't
+  synced or queued for files. No listed role counts as taken. Nothing
+  already stored is deleted. Canvas token connections only.
 - **Canvas**: `canvas.ts` (REST client: pagination via `Link` header,
   retry/backoff on 429/5xx, never on 401/403/404) → `canvas-sync.ts`
   (turns Canvas courses, assignments and calendar exams into
@@ -374,6 +381,10 @@ no third-party auth.
     place (`renewCanvasTokenAction`; checked against Canvas first, then it
     syncs). No disconnecting; the address and everything synced stay. The
     same field is under "Access token" on the page at any time.
+    Today says so too (`CanvasStoppedCard`): `checkCanvasOnOpen`
+    (`src/lib/grades-server.ts`, after Today loads, at most every six hours,
+    Grades on or off) marks the report on a 401 and clears it if Canvas later
+    accepts the token. Outages and rate limits never mark it.
 - **Fetching anything a user typed or pasted goes through
   `src/lib/lms/safe-fetch.ts`** (`fetchPublic`, `assertPublicHost`): public
   addresses only, checked when connecting and on every redirect, with size
@@ -434,6 +445,10 @@ no third-party auth.
   the Email nav item and the dashboard's email step only appear for
   `GMAIL_TESTERS` (or everyone with `GMAIL_PUBLIC=1`). Accounts that already
   connected keep it.
+- **New passwords** (sign-up, Account, reset link) all go through
+  `newPasswordProblem` (`src/lib/password-rules.ts`): not a common password,
+  the student's address or our name, and at most 72 bytes, because bcrypt
+  ignores the rest. Signing in never checks it, so older passwords keep working.
 - **Forgot password**: `src/app/forgot-password/actions.ts` (request a link,
   set the new password), `password-reset.ts` (pure rules and the email),
   `password-reset-server.ts`, `email-send.ts` (Resend, hand-rolled). Reset
@@ -510,7 +525,8 @@ no third-party auth.
     `APP_URL=http://localhost:3100` and `LMS_ALLOW_LOCAL_URLS=1`.
 - **AI permission**: `ai-consent.ts`. Every feature that sends a student's
   data to Anthropic or AssemblyAI checks `hasAiConsent(user)` on the server
-  first (App Store guideline 5.1.2(i)). A new AI feature must too.
+  first (App Store guideline 5.1.2(i)). A new AI feature must too. Sorting
+  a Gmail inbox asks `emailAiChoice` instead, which can say no on its own.
 - **iPhone/iPad/Mac app**: `ios/` (Capacitor shell around the live site,
   plus a Voice Memos share extension, native background recording and the
   Gmail sign-in sheet). Read `ios/README.md` first. The website side is

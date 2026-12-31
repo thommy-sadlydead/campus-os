@@ -33,7 +33,14 @@ export interface IcsCalendar {
   /** X-WR-CALNAME: the calendar's own name, when it has one. */
   name: string | null;
   events: IcsEvent[];
+  /** Set when it holds more than MAX_ICS_EVENTS: `events` is then only the first of them. */
+  tooMany?: true;
 }
+
+/** The most events read from one calendar. A full year of a heavy course load is well under this. */
+export const MAX_ICS_EVENTS = 5000;
+/** The longest title, category or location kept. */
+const MAX_LABEL_CHARS = 500;
 
 interface ContentLine {
   name: string;
@@ -147,7 +154,13 @@ export function parseIcs(text: string, fallbackTz: string): IcsCalendar {
       if (current && depth > 0) depth -= 1;
       else if (current && (type === "VEVENT" || type === "VTODO")) {
         const event = toEvent(current.kind, current.lines, fallbackTz);
-        if (event) calendar.events.push(event);
+        if (event) {
+          if (calendar.events.length >= MAX_ICS_EVENTS) {
+            calendar.tooMany = true;
+            return calendar;
+          }
+          calendar.events.push(event);
+        }
         current = null;
       }
       continue;
@@ -173,7 +186,9 @@ function toEvent(kind: "event" | "todo", lines: ContentLine[], fallbackTz: strin
     return line ? parseIcsDate(line.value, line.params, fallbackTz) : null;
   };
 
-  const summary = text("SUMMARY");
+  const label = (name: string) => text(name)?.slice(0, MAX_LABEL_CHARS) ?? null;
+
+  const summary = label("SUMMARY");
   if (!summary) return null;
   const props: Record<string, string> = {};
   for (const l of lines) if (!(l.name in props)) props[l.name] = unescapeText(l.value);
@@ -183,11 +198,11 @@ function toEvent(kind: "event" | "todo", lines: ContentLine[], fallbackTz: strin
     uid: text("UID"),
     summary,
     description: text("DESCRIPTION"),
-    location: text("LOCATION"),
+    location: label("LOCATION"),
     url: first("URL")?.value.trim() || null,
     categories: lines
       .filter((l) => l.name === "CATEGORIES")
-      .flatMap((l) => l.value.split(/(?<!\\),/).map((c) => unescapeText(c).trim()))
+      .flatMap((l) => l.value.split(/(?<!\\),/).map((c) => unescapeText(c).trim().slice(0, MAX_LABEL_CHARS)))
       .filter(Boolean),
     start: date("DTSTART"),
     end: date("DTEND"),

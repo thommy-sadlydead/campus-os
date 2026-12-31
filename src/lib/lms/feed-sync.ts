@@ -9,8 +9,8 @@
 
 import type { PrismaClient } from "@prisma/client";
 import { applyLmsCourses, type LmsCourseInput } from "@/lib/lms/apply";
-import { analyzeFeeds, feedKey, type FeedAnalysis, type FeedCourseSettings, type FeedInput } from "@/lib/lms/feed-courses";
-import { parseIcs } from "@/lib/lms/ics";
+import { analyzeFeeds, feedKey, type FeedAnalysis, type FeedCourseSettings, type FeedInput, type FeedItem } from "@/lib/lms/feed-courses";
+import { MAX_ICS_EVENTS, parseIcs } from "@/lib/lms/ics";
 import { lmsLink, type FeedProvider } from "@/lib/lms/providers";
 import { emptyReport, type SyncReport } from "@/lib/lms/report";
 import { fetchPublicText, SafeFetchError } from "@/lib/lms/safe-fetch";
@@ -21,8 +21,11 @@ export interface FeedCredentials {
 }
 
 export const MAX_FEEDS = 12;
+/** The most classes one connection can bring in. The student's choices are kept for as many (cleanChoices). */
+const MAX_FEED_COURSES = 200;
 const MAX_FEED_BYTES = 5 * 1024 * 1024;
 const FEED_TIMEOUT_MS = 20_000;
+const TOO_MUCH = "That calendar has more in it than Campus OS can read. Use the calendar for this year's courses only.";
 
 export class FeedError extends Error {}
 
@@ -35,6 +38,7 @@ export interface LoadedFeeds {
 /** Fetches and reads each feed link. Throws only when none of them could be read. */
 export async function loadFeeds(urls: string[], timeZone: string): Promise<LoadedFeeds> {
   const result: LoadedFeeds = { feeds: [], problems: [] };
+  let events = 0;
   for (const [index, url] of urls.entries()) {
     try {
       const text = await fetchPublicText(url, {
@@ -46,7 +50,11 @@ export async function loadFeeds(urls: string[], timeZone: string): Promise<Loade
       if (!/BEGIN:VCALENDAR/i.test(text)) {
         throw new FeedError("That link isn't a calendar feed. Copy the subscribe link from your calendar's settings.");
       }
-      result.feeds.push({ key: feedKey(url), calendar: parseIcs(text, timeZone) });
+      const calendar = parseIcs(text, timeZone);
+      // The limit is for all the links together.
+      if (calendar.tooMany || events + calendar.events.length > MAX_ICS_EVENTS) throw new FeedError(TOO_MUCH);
+      events += calendar.events.length;
+      result.feeds.push({ key: feedKey(url), calendar });
     } catch (err) {
       let message = "Couldn't read that calendar.";
       if (err instanceof SafeFetchError && (err.status === 401 || err.status === 403 || err.status === 404)) {
@@ -81,6 +89,14 @@ export interface FeedCoursePreview {
   stored: "shown" | "hidden" | null;
 }
 
+/** The items of each course, by its key. */
+function itemsByCourse(analysis: FeedAnalysis): Map<string, FeedItem[]> {
+  if (analysis.courses.length > MAX_FEED_COURSES) throw new FeedError(TOO_MUCH);
+  const byCourse = new Map<string, FeedItem[]>(analysis.courses.map((c) => [c.key, []]));
+  for (const item of analysis.items) byCourse.get(item.courseKey)?.push(item);
+  return byCourse;
+}
+
 const ENDED_AFTER_DAYS = 30;
 
 export function previewCourses(
@@ -90,8 +106,9 @@ export function previewCourses(
 ): FeedCoursePreview[] {
   const stored = new Map(classes.map((c) => [c.lmsCourseId, c.archived ? ("hidden" as const) : ("shown" as const)]));
   const endedBefore = now.getTime() - ENDED_AFTER_DAYS * 24 * 60 * 60 * 1000;
+  const byCourse = itemsByCourse(analysis);
   return analysis.courses.map((course) => {
-    const items = analysis.items.filter((i) => i.courseKey === course.key);
+    const items = byCourse.get(course.key) ?? [];
     const latest = Math.max(...items.map((i) => i.at?.getTime() ?? Number.NEGATIVE_INFINITY));
     return {
       key: course.key,
@@ -126,10 +143,11 @@ export async function analyzeFeedsForUser(prisma: PrismaClient, userId: string, 
 /** The analysis as the courses to write: renamed and skipped as the student chose. New courses come in under their own name. */
 export function feedCourseInputs(provider: FeedProvider, analysis: FeedAnalysis, settings: FeedCourseSettings): LmsCourseInput[] {
   const inputs: LmsCourseInput[] = [];
+  const byCourse = itemsByCourse(analysis);
   for (const course of analysis.courses) {
     const choice = settings.courses[course.key];
     if (choice?.skip) continue;
-    const items = analysis.items.filter((i) => i.courseKey === course.key);
+    const items = byCourse.get(course.key) ?? [];
     inputs.push({
       id: course.key,
       name: choice?.name?.trim() || course.name,

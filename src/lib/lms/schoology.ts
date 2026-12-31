@@ -15,6 +15,8 @@
 
 import crypto from "node:crypto";
 import { fromZonedTime } from "date-fns-tz";
+import { MAX_DOCUMENT_FILE_BYTES } from "@/lib/lecture-notes";
+import { SafeFetchError, fetchPublicResponse } from "@/lib/lms/safe-fetch";
 
 export interface SchoologyConfig {
   consumerKey: string;
@@ -163,9 +165,10 @@ export class SchoologyClient {
       if (signed) await this.throttle();
       let res: Response;
       try {
-        res = await fetch(url, {
-          headers: signed
-            ? {
+        // Off the API, it's an address from a redirect: public sites only, and no more than a file's worth.
+        res = signed
+          ? await fetch(url, {
+              headers: {
                 Authorization: schoologyAuthHeader(
                   this.cfg.consumerKey,
                   this.cfg.consumerSecret,
@@ -173,13 +176,15 @@ export class SchoologyClient {
                   Math.floor(Date.now() / 1000)
                 ),
                 Accept: "application/json",
-              }
-            : {},
-          redirect: "manual",
-          cache: "no-store",
-          signal: AbortSignal.timeout(TIMEOUT_MS),
-        });
+              },
+              redirect: "manual",
+              cache: "no-store",
+              signal: AbortSignal.timeout(TIMEOUT_MS),
+            })
+          : await fetchPublicResponse(url.toString(), { maxBytes: MAX_DOCUMENT_FILE_BYTES, timeoutMs: TIMEOUT_MS, allowHttp: true });
       } catch (err) {
+        // Asking again won't make a file smaller or an address public.
+        if (err instanceof SafeFetchError && err.code !== "timeout" && err.code !== "unreachable") throw err;
         lastErr = err;
         if (attempt === MAX_ATTEMPTS) throw err;
         await sleep(Math.min(1000 * 2 ** (attempt - 1), 8000));
@@ -406,7 +411,15 @@ export function fetchSchoologyPages(client: SchoologyClient, sectionId: string):
 export async function downloadSchoologyFile(client: SchoologyClient, downloadPath: string): Promise<Buffer> {
   const res = await client.get(downloadPath);
   if (!res.ok) throw new SchoologyApiError(res.status, `Couldn't download that file from Schoology (${res.status}).`);
-  return Buffer.from(await res.arrayBuffer());
+  // Usually already read, and capped, from storage; the API itself could also answer with the file.
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of (res.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
+    size += chunk.length;
+    if (size > MAX_DOCUMENT_FILE_BYTES) throw new Error("That file is too large to read.");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 /** What to tell the student when Schoology won't accept the key at all. */
