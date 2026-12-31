@@ -136,6 +136,7 @@ export async function deleteUserAndData(userId: string): Promise<void> {
         key: {
           in: [
             `ai:${userId}`,
+            `added:${userId}`,
             `question:${userId}`,
             `lecture:${userId}`,
             `upload:${userId}`,

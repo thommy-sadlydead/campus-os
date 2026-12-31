@@ -6,7 +6,7 @@ import { MATERIALS_WITH_TEXT, loadClassContext } from "@/lib/class-context";
 import { runStudyAgent } from "@/lib/study-agent/agent";
 import { cleanHistory } from "@/lib/study-agent/text";
 import { askClaudeForJson, getAnthropicClient } from "@/lib/anthropic";
-import { AI_LIMIT_MESSAGE, allowAiRequest } from "@/lib/rate-limit";
+import { ADDED_LIMIT_MESSAGE, AI_LIMIT_MESSAGE, allowAdding, allowAiRequest } from "@/lib/rate-limit";
 import { takeQuestion } from "@/lib/question-limit-server";
 import { AI_CONSENT_MESSAGE, hasAiConsent } from "@/lib/ai-consent";
 import { formatDueLabel } from "@/lib/time";
@@ -196,6 +196,7 @@ export async function saveAnswerAsNoteAction(
   const answer = typeof input?.answer === "string" ? input.answer : "";
   const question = typeof input?.question === "string" ? input.question : "";
   try {
+    if (!(await allowAdding(user.id))) return { error: ADDED_LIMIT_MESSAGE };
     const savedNote = await saveAssistantNote(user.id, String(classId), answer, {
       fallbackTitle: isStudyGuideRequest({ question }) ? "Study guide" : "From the assistant",
       now: new Date(),

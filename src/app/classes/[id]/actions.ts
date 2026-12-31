@@ -8,6 +8,7 @@ import { DATE_PATTERN, meetingTimeProblem, parseMeetingDays } from "@/lib/meetin
 import { parseGradePercent } from "@/lib/grades";
 import { recordGrade } from "@/lib/grade-records";
 import { featuresFor } from "@/lib/features-server";
+import { ADDED_LIMIT_MESSAGE, allowAdding } from "@/lib/rate-limit";
 import { getLmsConnection, readSettings } from "@/lib/lms/connections";
 import { withCourseSkipped, type FeedCourseSettings } from "@/lib/lms/feed-courses";
 import { isFeedProvider } from "@/lib/lms/providers";
@@ -145,6 +146,7 @@ export async function createSectionAction(classId: string, name: string) {
   const user = await requireUser();
   await requireOwnedClass(classId, user.id);
   const trimmed = name.trim().slice(0, 80) || "Untitled section";
+  if (!(await allowAdding(user.id))) throw new Error(ADDED_LIMIT_MESSAGE);
 
   const max = await prisma.noteSection.aggregate({
     where: { classId },
@@ -211,6 +213,7 @@ export async function createNoteAction(sectionId: string, formData: FormData) {
     bodyMarkdown: (formData.get("bodyMarkdown") as string) || "",
   });
 
+  if (!(await allowAdding(user.id))) throw new Error(ADDED_LIMIT_MESSAGE);
   const max = await prisma.note.aggregate({ where: { sectionId }, _max: { order: true } });
   await prisma.note.create({
     data: { sectionId, title: parsed.title, bodyMarkdown: parsed.bodyMarkdown, order: (max._max.order ?? -1) + 1 },
@@ -305,6 +308,7 @@ export async function addResourceAction(classId: string, formData: FormData) {
     notes: formData.get("notes") || undefined,
   });
   if (!parsed.success) throw new Error("Enter at least a title.");
+  if (!(await allowAdding(user.id))) throw new Error(ADDED_LIMIT_MESSAGE);
 
   await prisma.resource.create({
     data: {
@@ -384,6 +388,7 @@ export async function addScheduleEventAction(classId: string, formData: FormData
   };
   const existing = await prisma.scheduleEvent.findMany({ where: meeting, select: { dayOfWeek: true } });
   const days = parsed.days.filter((d) => !existing.some((e) => e.dayOfWeek === d));
+  if (days.length && !(await allowAdding(user.id))) return { error: ADDED_LIMIT_MESSAGE };
   if (days.length) await prisma.scheduleEvent.createMany({ data: days.map((dayOfWeek) => ({ ...meeting, dayOfWeek })) });
   revalidatePath(`/classes/${classId}`);
   revalidatePath("/schedule");

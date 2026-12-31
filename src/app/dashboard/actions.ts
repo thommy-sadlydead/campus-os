@@ -8,7 +8,7 @@ import { loadWorkItemsForUser, getAvailableMinutesToday } from "@/lib/workload";
 import { whatShouldIDoRightNow, rankWorkItems, computeWorkloadSummary } from "@/lib/priority-engine";
 import { assessRisk } from "@/lib/risk-engine";
 import { askClaude, getAnthropicClient } from "@/lib/anthropic";
-import { AI_LIMIT_MESSAGE, allowAiRequest } from "@/lib/rate-limit";
+import { ADDED_LIMIT_MESSAGE, AI_LIMIT_MESSAGE, allowAdding, allowAiRequest } from "@/lib/rate-limit";
 import { takeQuestion } from "@/lib/question-limit-server";
 import { AI_CONSENT_MESSAGE, hasAiConsent } from "@/lib/ai-consent";
 import { startOfTzDay } from "@/lib/time";
@@ -138,6 +138,7 @@ export async function addAvailabilityBlockAction(formData: FormData) {
   }
 
   const today = startOfTzDay(new Date(), user.timezone);
+  if (!(await allowAdding(user.id))) throw new Error(ADDED_LIMIT_MESSAGE);
   await prisma.availabilityBlock.create({
     data: {
       userId: user.id,

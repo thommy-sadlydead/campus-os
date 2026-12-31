@@ -56,6 +56,10 @@ export const RATE_LIMITS = {
   // uploads that never become a lecture.
   lecture: { limit: 6, windowMs: DAY },
   upload: { limit: 20, windowMs: DAY },
+  // Things added by hand together: notes, sections, links, readings, meeting
+  // and free times. Far more than anyone types in a day; it stops a script
+  // from filling the database everyone shares.
+  added: { limit: 300, windowMs: DAY },
   // Free-access code guesses per account (src/app/account/actions.ts).
   freeAccessCode: { limit: 10, windowMs: 60 * MINUTE },
   // Connecting an LMS or previewing calendar links, per account: each one
@@ -71,6 +75,7 @@ export const RATE_LIMITS = {
 export const AI_LIMIT_MESSAGE = `You've used the AI features ${RATE_LIMITS.ai.limit} times in the last 24 hours, which is the daily limit. They'll work again tomorrow.`;
 export const SYNC_LIMIT_MESSAGE = "That's a lot of syncs in a short time. Wait a bit and try again.";
 export const LECTURE_LIMIT_MESSAGE = `You've added ${RATE_LIMITS.lecture.limit} lectures in the last 24 hours, which is the daily limit. Try again tomorrow.`;
+export const ADDED_LIMIT_MESSAGE = `You've added ${RATE_LIMITS.added.limit} things in the last 24 hours, which is the daily limit. Try again tomorrow.`;
 
 // Longest window above; rows older than this can never count again. Questions
 // to the AI helper are the exception: they count for 30 days.
@@ -139,6 +144,11 @@ export async function clearRateLimit(key: string): Promise<void> {
 /** One interactive AI request for this user, if they're under the daily limit. */
 export async function allowAiRequest(userId: string): Promise<boolean> {
   return consumeRateLimit(`ai:${userId}`, RATE_LIMITS.ai);
+}
+
+/** One thing added by hand for this user, if they're under the daily limit. */
+export async function allowAdding(userId: string): Promise<boolean> {
+  return consumeRateLimit(`added:${userId}`, RATE_LIMITS.added);
 }
 
 /**

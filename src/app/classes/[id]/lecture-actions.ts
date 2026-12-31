@@ -10,7 +10,7 @@ import { deleteAssemblyAITranscripts } from "@/lib/assemblyai";
 import { addLectureToNotes } from "@/lib/lecture-notes-sync";
 import { advanceLecture, generateNotes, submitTranscription } from "@/lib/lecture-pipeline";
 import { AI_CONSENT_MESSAGE, hasAiConsent } from "@/lib/ai-consent";
-import { LECTURE_LIMIT_MESSAGE, RATE_LIMITS, consumeRateLimit, isRateLimited } from "@/lib/rate-limit";
+import { ADDED_LIMIT_MESSAGE, LECTURE_LIMIT_MESSAGE, RATE_LIMITS, allowAdding, consumeRateLimit, isRateLimited } from "@/lib/rate-limit";
 import { MAX_MATERIAL_TITLE_LENGTH, MAX_MATERIAL_CONTENT_LENGTH, isUploadedLectureAudio } from "@/lib/lecture-notes";
 import { htmlToReadableText, extractHtmlTitle } from "@/lib/text";
 import { classifyCanvasUrl, fetchCanvasFileContent, MAX_DOCUMENT_FILE_BYTES, type CanvasConfig } from "@/lib/canvas";
@@ -224,6 +224,7 @@ export async function addClassMaterialAction(classId: string, formData: FormData
     content: formData.get("content"),
   });
   if (!parsed.success) throw new Error("Enter a title and some content.");
+  if (!(await allowAdding(user.id))) throw new Error(ADDED_LIMIT_MESSAGE);
 
   await prisma.classMaterial.create({
     data: { classId, type: parsed.data.type, title: parsed.data.title, content: parsed.data.content },
@@ -308,6 +309,7 @@ export async function addClassMaterialFromUrlAction(
     url: formData.get("url"),
   });
   if (!parsed.success) return { error: "Enter a valid link." };
+  if (!(await allowAdding(user.id))) return { error: ADDED_LIMIT_MESSAGE };
 
   // Classified against the current user's OWN connected Canvas account
   // (null if they haven't connected one), not a global env var — this used
@@ -391,6 +393,7 @@ export async function addClassMaterialFromFileAction(
   if (file.size > MAX_DOCUMENT_FILE_BYTES) {
     return { error: "That file is too large to read." };
   }
+  if (!(await allowAdding(user.id))) return { error: ADDED_LIMIT_MESSAGE };
 
   try {
     const buffer = Buffer.from(await file.arrayBuffer());
