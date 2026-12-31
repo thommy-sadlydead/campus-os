@@ -12,8 +12,8 @@
 export const LMS_PROVIDERS = ["canvas", "schoology", "brightspace", "blackboard"] as const;
 export type LmsProvider = (typeof LMS_PROVIDERS)[number];
 
-/** The providers connected through a calendar feed link rather than an API. */
-export const FEED_PROVIDERS = ["brightspace", "blackboard"] as const;
+/** The providers that can connect with a calendar feed link. Canvas's main way is an access token. */
+export const FEED_PROVIDERS = ["canvas", "brightspace", "blackboard"] as const;
 export type FeedProvider = (typeof FEED_PROVIDERS)[number];
 
 export function isLmsProvider(value: unknown): value is LmsProvider {
@@ -72,8 +72,12 @@ export const LMS_PROVIDER_INFO: Record<LmsProvider, LmsProviderInfo> = {
 /** What Brightspace and Blackboard bring in through the Chrome extension. */
 export const EXTENSION_CAPABILITIES: LmsCapabilities = { directions: true, submissionStatus: true, materials: true };
 
-/** What a connection reads: by calendar link, LMS_PROVIDER_INFO's; through the extension, all of it. */
+/** What Canvas brings in by calendar link (method "feed", see getConnections) instead of an access token. */
+export const CANVAS_FEED_CAPABILITIES: LmsCapabilities = { directions: true, submissionStatus: false, materials: false };
+
+/** What a connection reads: LMS_PROVIDER_INFO's, unless it connects another way. */
 export function capabilitiesFor(provider: LmsProvider, method: string | null | undefined): LmsCapabilities {
+  if (provider === "canvas" && method === "feed") return CANVAS_FEED_CAPABILITIES;
   return method === "extension" ? EXTENSION_CAPABILITIES : LMS_PROVIDER_INFO[provider].capabilities;
 }
 
@@ -83,7 +87,7 @@ export function capabilitiesFor(provider: LmsProvider, method: string | null | u
  * (CHROME_EXTENSION_URL).
  */
 export function howToConnect(provider: LmsProvider, extensionReady: boolean): string {
-  if (provider === "canvas") return "With an access token you make in Canvas's settings.";
+  if (provider === "canvas") return "With an access token you make in Canvas's settings, or your calendar link.";
   if (provider === "schoology") return "With the API key on your school's Schoology /api page.";
   return extensionReady ? "With the Campus OS extension for Chrome, or your calendar link." : "With your calendar link.";
 }

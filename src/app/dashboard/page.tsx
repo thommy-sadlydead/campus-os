@@ -17,6 +17,8 @@ import { rankWorkItems, computeWorkloadSummary, type UrgencyBucket } from "@/lib
 import { assessRisk } from "@/lib/risk-engine";
 import { dueShort, heroDate } from "@/lib/today";
 import { stripHtml } from "@/lib/text";
+import { FinishedClassesCard } from "@/components/dashboard/FinishedClassesCard";
+import { KEEP_FINISHED_COOKIE, finishedClassesToAskAbout } from "@/lib/finished-classes";
 import { CheckOffNote } from "@/components/connect/CheckOffNote";
 import { getConnections } from "@/lib/lms/connections";
 import { namesWithoutSubmissionStatus } from "@/lib/lms/providers";
@@ -133,6 +135,8 @@ export default async function DashboardPage({
     reminderDeadlines,
     connections,
     emailAccount,
+    finishedClasses,
+    hiddenCount,
   ] = await Promise.all([
     featured,
     loadWorkItemsForUser(user.id),
@@ -155,6 +159,8 @@ export default async function DashboardPage({
       : Promise.resolve([]),
     getConnections(user.id),
     prisma.emailAccount.findUnique({ where: { userId: user.id }, select: { connectedAt: true, aiSorting: true } }),
+    cookies().then((jar) => finishedClassesToAskAbout(prisma, user.id, jar.get(KEEP_FINISHED_COOKIE)?.value)),
+    prisma.class.count({ where: { userId: user.id, archived: true } }),
   ]);
   // After this page is sent: refresh Canvas grades and notice a refused token (src/lib/grades-server.ts).
   const canvas = connections.find((c) => c.provider === "canvas");
@@ -206,6 +212,7 @@ export default async function DashboardPage({
           emailOpen={gmailOpenTo(user.email)}
           pickFeatures={!user.featuresChosenAt}
           demo={demo}
+          hiddenCount={hiddenCount}
         />
       </AppShell>
     );
@@ -251,6 +258,8 @@ export default async function DashboardPage({
           {(await searchParams)["calendar-link"] === "kept" && <CalendarLinkNote />}
           {features.has("risk") && <RiskStatusCard risk={risk} />}
           <WhatNowPanel />
+          {/* Always here, so what it says after hiding stays on screen. */}
+          <FinishedClassesCard classes={finishedClasses} />
           {!user.featuresChosenAt && !demo && <FeatureChooserCard />}
           {asksForClassTimes({ classCount, meetingCount, dismissed: timesNotNow }) && <ClassTimesCard recordOn={features.has("lectures")} />}
           {!hasAiConsent(user) && !(await cookies()).get(AI_NOT_NOW_COOKIE) && <AiConsentCard />}

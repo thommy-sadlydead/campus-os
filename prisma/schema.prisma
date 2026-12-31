@@ -525,7 +525,8 @@ model CanvasAccount {
 
 // A connection to Schoology, D2L Brightspace or Blackboard (Canvas keeps
 // its own CanvasAccount, above). One per provider per account.
-//   provider: "schoology" | "brightspace" | "blackboard"
+//   provider: "schoology" | "brightspace" | "blackboard", or "canvas" for
+//     Canvas by calendar link (never together with a CanvasAccount)
 //   baseUrl: the school's address in that LMS, for links and display.
 //   credentialsEnc: JSON, encrypted with src/lib/crypto.ts. Schoology: the
 //     student's own API key and secret (from <school>.schoology.com/api).

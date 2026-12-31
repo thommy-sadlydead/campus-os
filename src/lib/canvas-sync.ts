@@ -20,6 +20,7 @@ import {
   canvasTracksSubmissions,
   describeCanvasCourseError,
   fetchActiveCourses,
+  fetchCompletedCourses,
   fetchCourseAssignments,
   fetchCourseCalendarEvents,
   fetchPendingCourses,
@@ -78,6 +79,26 @@ async function calendarExamsByCourse(
     byCourse.set(courseId, list);
   }
   return byCourse;
+}
+
+/**
+ * The student's showing Canvas classes that Canvas now says are finished.
+ * Missing from the course list isn't enough (a dropped course goes missing
+ * too), so Canvas is asked, and only when something is missing. Best-effort.
+ */
+async function finishedCourseIds(prisma: PrismaClient, userId: string, cfg: CanvasConfig, listed: string[]): Promise<string[]> {
+  try {
+    const missing = await prisma.class.findMany({
+      where: { userId, lmsProvider: "canvas", archived: false, lmsCourseId: { not: null, notIn: listed } },
+      select: { lmsCourseId: true },
+    });
+    if (missing.length === 0) return [];
+    const completed = new Set((await fetchCompletedCourses(cfg)).map((c) => String(c.id)));
+    return missing.map((c) => c.lmsCourseId as string).filter((id) => completed.has(id));
+  } catch (err) {
+    console.error("Canvas finished courses couldn't be checked:", err);
+    return [];
+  }
 }
 
 /**
@@ -161,6 +182,8 @@ export async function syncCanvasForUser(
   report.classes = applied.classes;
   report.reopened = applied.reopened;
   if (applied.checkedOff > 0) report.checkedOff = applied.checkedOff;
+  const finished = await finishedCourseIds(prisma, userId, cfg, courses.map((c) => String(c.id)));
+  if (finished.length > 0) report.finished = finished;
   report.finishedAt = new Date().toISOString();
   return report;
 }

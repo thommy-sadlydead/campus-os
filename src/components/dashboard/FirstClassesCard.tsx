@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { SampleClassesButton } from "@/components/demo/SampleClassesButton";
 import { ChevronRightIcon } from "@/components/icons";
+import { AllHiddenCard } from "@/components/dashboard/FinishedClassesCard";
 import { LMS_PROVIDERS, LMS_PROVIDER_INFO, howToConnect, type LmsProvider } from "@/lib/lms/providers";
 
 const LINK = "font-medium text-ink underline decoration-border underline-offset-2 hover:decoration-ink";
@@ -10,7 +11,8 @@ const LINK = "font-medium text-ink underline decoration-border underline-offset-
  * site right here instead of on the Connect page first. One who already
  * connected but got no classes (a term that isn't published yet, a sync
  * that failed) is told so and sent to that site's page, which has the last
- * sync's report, instead of being asked to connect all over again.
+ * sync's report, instead of being asked to connect all over again. One who
+ * hid every class is told that, not welcomed as new.
  */
 export function FirstClassesCard({
   connected,
@@ -18,13 +20,17 @@ export function FirstClassesCard({
   emailOpen,
   pickFeatures,
   demo,
+  hiddenCount,
 }: {
   connected: LmsProvider[];
   extensionReady: boolean;
   emailOpen: boolean;
   pickFeatures: boolean;
   demo: boolean;
+  hiddenCount: number;
 }) {
+  if (hiddenCount > 0) return <AllHiddenCard count={hiddenCount} />;
+
   const waiting = connected.length > 0;
   const names = connected.map((p) => LMS_PROVIDER_INFO[p].name).join(" and ");
 

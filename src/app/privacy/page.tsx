@@ -73,9 +73,9 @@ export default function PrivacyPage() {
               Campus OS account (stored as a one-way hash on our side) and which courses you chose.
             </li>
             <li>
-              <strong className="text-ink">Brightspace or Blackboard, by calendar link:</strong> your calendar link
-              (encrypted, since it works like a password for your calendar), and the classes, due dates and exams on
-              that calendar, with any class names you change.
+              <strong className="text-ink">Canvas, Brightspace or Blackboard, by calendar link:</strong> your calendar link
+              (encrypted, since it works like a password for your calendar), and the classes, assignments with any
+              directions, due dates and exams on that calendar, with any class names you change.
             </li>
             <li>
               <strong className="text-ink">Gmail, if you connect it:</strong> read-only access tokens (encrypted). Each
@@ -268,6 +268,10 @@ export default function PrivacyPage() {
               <strong className="text-ink">Canvas only:</strong> Connect → Canvas → Disconnect deletes the stored token.
               Classes, assignments and files already brought in stay in Campus OS; deleting your account removes them.
               Delete the token in Canvas as well, under Account → Settings → Approved Integrations.
+            </li>
+            <li>
+              <strong className="text-ink">Canvas by calendar link:</strong> Connect → Canvas → Disconnect deletes the
+              stored link. Classes and assignments already brought in stay in Campus OS; deleting your account removes them.
             </li>
             <li>
               <strong className="text-ink">ChatGPT or Claude only:</strong> Account → ChatGPT and Claude → Disconnect stops
