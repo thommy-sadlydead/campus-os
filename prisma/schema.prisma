@@ -67,6 +67,11 @@ model User {
   // Vercel build. A random UUID and Stripe's customer ID don't collide.
   appleAccountToken String?
   stripeCustomerId  String?
+  // The age check in the iPhone or iPad app (src/lib/age-range.ts): when
+  // Apple last answered, and whether that paused the account. The range
+  // itself is used once and never stored. Null means never answered.
+  ageCheckedAt DateTime?
+  agePaused    Boolean   @default(false)
 
   sessions            Session[]
   passwordResetTokens PasswordResetToken[]

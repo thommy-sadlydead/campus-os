@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { ACCOUNT_PAUSED, isPaused } from "@/lib/age-range";
 import { openGmailResult } from "@/lib/native-oauth";
 import { saveGmailAccount } from "@/lib/gmail-account";
 
@@ -10,6 +11,7 @@ import { saveGmailAccount } from "@/lib/gmail-account";
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "You need to be signed in." }, { status: 401 });
+  if (isPaused(user)) return NextResponse.json({ error: ACCOUNT_PAUSED }, { status: 403 });
 
   const body = (await request.json().catch(() => null)) as { result?: unknown } | null;
   const result = typeof body?.result === "string" ? openGmailResult(body.result, user.id) : null;

@@ -2,6 +2,8 @@ import Link from "next/link";
 import { ShellChrome } from "@/components/ShellChrome";
 import { NativeAppBridge } from "@/components/NativeAppBridge";
 import { NoticeBanner } from "@/components/notices/NoticeBanner";
+import { AgeRangeCheck } from "@/components/AgeRangeCheck";
+import { shouldAskAgeRange } from "@/lib/age-range";
 import { getCurrentUser } from "@/lib/auth";
 import { getAccess, paymentsEnabled } from "@/lib/billing-server";
 import { lmsNavItem } from "@/lib/lms/connections";
@@ -68,6 +70,7 @@ export async function AppShell({
     <ShellChrome active={active} nav={{ userName, lms, email: features.has("email"), record: features.has("lectures") }}>
       <NativeAppBridge />
       <NoticeBanner />
+      {user && shouldAskAgeRange(user, new Date()) && <AgeRangeCheck userId={user.id} />}
       <BillingBanner />
       <FeaturesProvider features={[...features]}>{children}</FeaturesProvider>
     </ShellChrome>

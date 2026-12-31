@@ -6,6 +6,7 @@ import { cache } from "react";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { getAccess, paymentsEnabled } from "@/lib/billing-server";
+import { isPaused } from "@/lib/age-range";
 
 const SESSION_COOKIE = "campusos_session";
 const SESSION_TTL_DAYS = 30;
@@ -106,11 +107,18 @@ export const getCurrentUser = cache(async () => {
  * account whose trial has ended without a subscription is sent to
  * /subscribe; the account and subscribe pages pass allowWithoutAccess so
  * it can still subscribe, manage its plan, or delete itself.
+ *
+ * A paused account (src/lib/age-range.ts) is sent to /paused from everywhere
+ * except what that page itself offers, which passes allowPaused. Routes that
+ * use getCurrentUser() or a token instead have to check it themselves.
  */
-export async function requireUser(options: { allowWithoutAccess?: boolean } = {}) {
+export async function requireUser(options: { allowWithoutAccess?: boolean; allowPaused?: boolean } = {}) {
   const user = await getCurrentUser();
   if (!user) {
     redirect("/login");
+  }
+  if (!options.allowPaused && isPaused(user)) {
+    redirect("/paused");
   }
   if (!options.allowWithoutAccess && paymentsEnabled() && (await getAccess(user.id)).kind === "none") {
     redirect("/subscribe");

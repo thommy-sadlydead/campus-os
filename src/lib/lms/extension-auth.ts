@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { hashToken } from "@/lib/auth";
 import { getAccess, paymentsEnabled } from "@/lib/billing-server";
+import { ACCOUNT_PAUSED, isPaused } from "@/lib/age-range";
 
 // Pairing the Campus OS Chrome extension with a student's account, and
 // checking the token it signs its requests with (/api/lms-extension/*).
@@ -63,6 +64,7 @@ export async function authenticateExtension(request: Request): Promise<Extension
   if (!token) return { ok: false, status: 401, error: "Connect the extension to your Campus OS account again." };
   const row = await prisma.extensionToken.findUnique({ where: { tokenHash: hashToken(token) }, include: { user: true } });
   if (!row) return { ok: false, status: 401, error: "This extension was disconnected from Campus OS. Connect it again from the Connect page." };
+  if (isPaused(row.user)) return { ok: false, status: 402, error: ACCOUNT_PAUSED };
   if (paymentsEnabled() && (await getAccess(row.userId)).kind === "none") {
     return { ok: false, status: 402, error: "Your Campus OS trial has ended. Open Campus OS to keep syncing." };
   }

@@ -8,6 +8,7 @@ import { addLectureToNotes } from "@/lib/lecture-notes-sync";
 import { buildLectureNotesPrompt, MAX_LECTURE_HOURS, MAX_MATERIALS_CHARS, type ClassMaterialInput } from "@/lib/lecture-notes";
 import { enabledFeatures } from "@/lib/features";
 import { isDemoAccount } from "@/lib/sample-classes";
+import { isPaused } from "@/lib/age-range";
 
 // The lecture pipeline (UPLOADED -> TRANSCRIBING -> GENERATING_NOTES ->
 // READY/FAILED), shared by the Lectures tab's Server Actions and the
@@ -108,8 +109,15 @@ export async function submitTranscription(lectureId: string, audioUrl: string, {
  * repeatedly and from several places at once.
  */
 export async function advanceLecture(lectureId: string): Promise<void> {
-  const lecture = await prisma.lecture.findUnique({ where: { id: lectureId } });
+  const lecture = await prisma.lecture.findUnique({
+    where: { id: lectureId },
+    include: { class: { select: { user: { select: { agePaused: true } } } } },
+  });
   if (!lecture) return;
+  // The transcription webhook gets here with nobody signed in. A paused
+  // account's finished transcript is still collected, so AssemblyAI's copy can
+  // be deleted, but nothing more is sent out: no second try, no notes.
+  const paused = isPaused(lecture.class.user);
 
   if (lecture.status === "TRANSCRIBING" && lecture.assemblyaiId) {
     const assemblyai = getAssemblyAIClient();
@@ -134,7 +142,7 @@ export async function advanceLecture(lectureId: string): Promise<void> {
       // See submitTranscription: one more try without the cap, unless the
       // recording is known to be longer than it.
       const maybeRefusedCap = transcript.audio_end_at && (transcript.audio_duration ?? 0) * 1000 <= MAX_LECTURE_MS;
-      if (maybeRefusedCap && lecture.audioUrl) {
+      if (maybeRefusedCap && lecture.audioUrl && !paused) {
         const claimed = await prisma.lecture.updateMany({
           where: { id: lecture.id, status: "TRANSCRIBING", assemblyaiId: lecture.assemblyaiId },
           data: { status: "UPLOADED" },
@@ -156,13 +164,14 @@ export async function advanceLecture(lectureId: string): Promise<void> {
       // The row now holds the transcript, which is all note generation and
       // retries ever read, so AssemblyAI's copy can go.
       await deleteAssemblyAITranscripts([lecture.assemblyaiId]);
-      await generateNotes(lecture.id, transcriptText, lecture.classId);
+      // Left in GENERATING_NOTES, the notes get written if the pause is lifted.
+      if (!paused) await generateNotes(lecture.id, transcriptText, lecture.classId);
     }
     // "queued" / "processing": nothing to do yet.
     return;
   }
 
-  if (lecture.status === "GENERATING_NOTES") {
+  if (lecture.status === "GENERATING_NOTES" && !paused) {
     const claimed = await prisma.lecture.updateMany({
       where: { id: lecture.id, status: "GENERATING_NOTES", updatedAt: { lt: new Date(Date.now() - STALE_GENERATION_MS) } },
       data: { updatedAt: new Date() },

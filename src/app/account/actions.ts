@@ -72,7 +72,7 @@ export async function changePasswordAction(_prev: AccountActionState, formData: 
 }
 
 export async function deleteAccountAction(_prev: AccountActionState, formData: FormData): Promise<AccountActionState> {
-  const user = await requireUser({ allowWithoutAccess: true });
+  const user = await requireUser({ allowWithoutAccess: true, allowPaused: true });
   if (String(formData.get("confirmation") ?? "").trim() !== DELETE_CONFIRMATION_WORD) {
     return { error: `Type ${DELETE_CONFIRMATION_WORD} to confirm.` };
   }

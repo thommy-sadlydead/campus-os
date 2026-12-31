@@ -3,6 +3,7 @@ import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasAccess } from "@/lib/billing-server";
+import { ACCOUNT_PAUSED, isPaused } from "@/lib/age-range";
 import { ALLOWED_AUDIO_CONTENT_TYPES, MAX_AUDIO_BYTES } from "@/lib/lecture-notes";
 import { RATE_LIMITS, consumeRateLimit } from "@/lib/rate-limit";
 
@@ -20,6 +21,7 @@ export async function POST(request: Request) {
   if (!user) {
     return NextResponse.json({ error: "You need to be signed in to upload audio." }, { status: 401 });
   }
+  if (isPaused(user)) return NextResponse.json({ error: ACCOUNT_PAUSED }, { status: 403 });
   if (!(await hasAccess(user.id))) {
     return NextResponse.json({ error: "Your free trial has ended. Subscribe to keep using Campus OS." }, { status: 402 });
   }

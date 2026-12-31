@@ -123,6 +123,12 @@ export default function PrivacyPage() {
               day, or 30 days for questions, and are cleared in regular cleanups after that.
             </li>
             <li>
+              <strong className="text-ink">Your age range, in the iPhone and iPad app:</strong> where the law requires
+              it, the app asks Apple for your age range (such as 16 to 17), never your birthdate. It&apos;s used
+              only to follow age laws: if it&apos;s under 13, the account is paused. Campus OS doesn&apos;t keep the
+              range, only when it asked and whether the account is paused.
+            </li>
+            <li>
               <strong className="text-ink">Your plan, if you subscribe:</strong> which plan, its status and renewal
               date, and the ID Stripe or Apple uses for the subscription. Campus OS never sees or stores your card
               number.
