@@ -3,6 +3,7 @@
 // sync engine (src/lib/canvas-materials-sync.ts). Deliberately not "server
 // only" since the standalone sync script isn't part of the Next.js
 // request lifecycle.
+import { CANVAS_TOKEN_REFUSED } from "./lms/report";
 import { extractDocumentText } from "./office-text";
 import { MAX_DOCUMENT_FILE_BYTES } from "./lecture-notes";
 import type { LmsSubmission } from "./lms/status";
@@ -261,7 +262,7 @@ export function canvasRejectedToken(err: unknown): boolean {
 /** Why a whole sync failed: Canvas refused the token, couldn't be reached, or something broke partway. */
 export function describeCanvasSyncError(err: unknown): string {
   if (canvasRejectedToken(err)) {
-    return "Canvas stopped accepting your access token (it may have expired or been deleted). Make a new one in Canvas and paste it on the Canvas page.";
+    return CANVAS_TOKEN_REFUSED;
   }
   if (err instanceof CanvasApiError) return describeCanvasConnectError(err);
   if (err instanceof Error && (err instanceof SafeFetchError || err instanceof TypeError || err.name === "TimeoutError" || err.name === "AbortError")) {
