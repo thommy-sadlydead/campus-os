@@ -45,8 +45,9 @@ export default function PrivacyPage() {
           <ul className="flex list-disc flex-col gap-2 pl-5">
             <li>
               <strong className="text-ink">Your account:</strong> your email address, your password as a bcrypt hash
-              (never the password itself), your time zone, your name if you add one, and
-              when you allowed AI features.
+              (never the password itself), your time zone, your name if you add one,
+              when you allowed AI features, whether you let AI sort your email, and which announcements you&apos;ve
+              closed.
             </li>
             <li>
               <strong className="text-ink">Canvas, if you connect it:</strong> your Canvas address and access token
