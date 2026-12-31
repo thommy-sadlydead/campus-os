@@ -915,7 +915,7 @@ Not built — one deliberately flagged gap, unrelated to the phase plan:
   them (schema cascades), cancels a website subscription first (if Stripe
   can't, nothing is deleted and the student is asked to try again), deletes their lecture audio from Blob and their
   transcripts from AssemblyAI, and revokes the Gmail grant at Google.
-  Disconnecting Gmail revokes the grant too. AssemblyAI transcripts are also
+  Disconnecting Gmail revokes the grant and deletes the saved emails. AssemblyAI transcripts are also
   deleted as soon as a lecture's transcript text is saved.
 - A calendar link (`CalendarFeed`) is the only key to that student's feed,
   so it's stored like a session token (an HMAC to find it) plus an

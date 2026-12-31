@@ -6,7 +6,7 @@ import { SyncButton } from "@/components/email/SyncButton";
 import { PendingChangesQueue } from "@/components/email/PendingChangesQueue";
 import { InboxFeed } from "@/components/email/InboxFeed";
 import { ConnectGmailButton } from "@/components/email/ConnectGmailButton";
-import { disconnectEmailAction } from "@/app/email/actions";
+import { DisconnectGmailButton } from "@/components/email/DisconnectGmailButton";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { CheckCircleIcon, MailIcon } from "@/components/icons";
 import { emailAiChoice } from "@/lib/ai-consent";
@@ -28,6 +28,15 @@ export default async function EmailPage({
 
   const account = await prisma.emailAccount.findUnique({ where: { userId: user.id } });
 
+  // Disconnecting used to keep the saved emails, with no way to remove them.
+  const savedEmails = account ? 0 : await prisma.email.count({ where: { userId: user.id } });
+  const leftovers = savedEmails > 0 && (
+    <div className="card card-pad mt-4 flex max-w-2xl flex-wrap items-center justify-between gap-3">
+      <p className="text-sm text-ink-soft">Emails saved from your earlier Gmail connection are still here.</p>
+      <DisconnectGmailButton leftovers />
+    </div>
+  );
+
   // Gmail sign-in is limited to Google's test users until Google verifies
   // the app (src/lib/gmail-access.ts); anyone else would hit "Access blocked".
   if (!account && !gmailOpenTo(user.email)) {
@@ -44,6 +53,7 @@ export default async function EmailPage({
             school&apos;s course site, which you can connect under Connect classes.
           </p>
         </div>
+        {leftovers}
       </AppShell>
     );
   }
@@ -79,6 +89,8 @@ export default async function EmailPage({
           </ul>
           <ConnectGmailButton className="btn btn-primary btn-lg" />
         </div>
+
+        {leftovers}
       </AppShell>
     );
   }
@@ -118,9 +130,7 @@ export default async function EmailPage({
                   : "Never synced yet"
               }
             />
-            <form action={disconnectEmailAction}>
-              <button className="btn btn-ghost btn-sm hover:bg-danger-soft hover:text-danger">Disconnect</button>
-            </form>
+            <DisconnectGmailButton />
           </>
         }
       />

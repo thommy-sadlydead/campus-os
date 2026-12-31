@@ -10,6 +10,7 @@ const { subscriptions, transaction, del, transcripts } = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: { findUniqueOrThrow: async () => ({ email: "student@example.edu" }), delete: vi.fn() },
+    class: { findMany: async () => [] },
     lecture: { findMany: async () => [{ audioUrl: "https://blob.example/a.webm", assemblyaiId: "t1" }] },
     emailAccount: { findUnique: async () => null },
     subscription: { findMany: subscriptions },
@@ -18,7 +19,7 @@ vi.mock("@/lib/prisma", () => ({
     $transaction: transaction,
   },
 }));
-vi.mock("@vercel/blob", () => ({ del }));
+vi.mock("@vercel/blob", () => ({ del, list: vi.fn() }));
 vi.mock("@/lib/assemblyai", () => ({ deleteAssemblyAITranscripts: transcripts }));
 
 import { deleteUserAndData, SubscriptionNotCanceledError } from "@/lib/account-deletion";

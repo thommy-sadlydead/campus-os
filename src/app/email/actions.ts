@@ -251,6 +251,7 @@ export async function setEmailAiSortingAction(allow: boolean): Promise<{ error?:
   return {};
 }
 
+/** Also run by "Delete saved emails", for an account disconnected before this deleted them. */
 export async function disconnectEmailAction(): Promise<void> {
   const user = await requireUser();
   const account = await prisma.emailAccount.findUnique({ where: { userId: user.id } });
@@ -264,8 +265,15 @@ export async function disconnectEmailAction(): Promise<void> {
       console.error("Gmail revoke on disconnect failed:", err);
     }
   }
-  await prisma.emailAccount.delete({ where: { userId: user.id } }).catch(() => {});
+  // The saved emails go with the connection, along with suggestions from them
+  // still waiting for an answer. Changes already accepted stay in the classes.
+  await prisma.$transaction([
+    prisma.emailAccount.deleteMany({ where: { userId: user.id } }),
+    prisma.pendingChange.deleteMany({ where: { userId: user.id, status: "PENDING", sourceEmailId: { not: null } } }),
+    prisma.email.deleteMany({ where: { userId: user.id } }),
+  ]);
   revalidatePath("/email");
+  revalidatePath("/dashboard");
 }
 
 export async function resolvePendingChangeAction(id: string, decision: "accept" | "reject"): Promise<void> {
