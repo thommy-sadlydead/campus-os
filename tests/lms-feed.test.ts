@@ -52,6 +52,15 @@ describe("courseIdFromUrl", () => {
 });
 
 describe("analyzeFeeds", () => {
+  it("gives an all-day deadline its own day, not the next one", () => {
+    const feed = parseIcs(
+      ics([["UID:1", "SUMMARY:Essay 1 - Due", "DTSTART;VALUE=DATE:20261110", "DTEND;VALUE=DATE:20261111", `URL:${D2L}/111/event/1/detailsview`]]),
+      TZ
+    );
+    // 11:59 PM Eastern on the 10th.
+    expect(analyzeFeeds("brightspace", [{ key: "a", calendar: feed }]).items[0].at).toEqual(new Date("2026-11-11T04:59:00Z"));
+  });
+
   it("groups a Brightspace feed by the course in each link, named by its location", () => {
     const feed = parseIcs(
       ics([
