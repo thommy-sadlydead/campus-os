@@ -1,5 +1,6 @@
 import JSZip from "jszip";
-import { extractText, getDocumentProxy } from "unpdf";
+import { getDocumentProxy } from "unpdf";
+import { MAX_MATERIAL_CONTENT_LENGTH } from "./lecture-notes";
 import { ENTITY_MAP, htmlToReadableText } from "./text";
 
 /**
@@ -104,10 +105,35 @@ export async function extractDocxText(buffer: Buffer): Promise<string> {
   return xml === null ? "" : extractOoxmlText(xml, "w:p", "w:t");
 }
 
+/** How long reading one PDF may go on. What was read by then is kept. */
+const PDF_TIME_LIMIT_MS = 60_000;
+
+/**
+ * The start of a PDF's text: whole pages, until there's as much as a material
+ * keeps. Reading every page first (unpdf's extractText) held up everyone else
+ * on the server for seconds with a long book, only for the rest to be cut off.
+ * One page at a time also lets other requests in between.
+ */
 export async function extractPdfText(buffer: Buffer): Promise<string> {
   const pdf = await getDocumentProxy(new Uint8Array(buffer));
-  const { text } = await extractText(pdf, { mergePages: true });
-  return text;
+  const deadline = Date.now() + PDF_TIME_LIMIT_MS;
+  try {
+    const pages: string[] = [];
+    let chars = 0; // not counting spaces, which are squeezed below
+    for (let n = 1; n <= pdf.numPages && chars < MAX_MATERIAL_CONTENT_LENGTH && Date.now() < deadline; n++) {
+      const page = await pdf.getPage(n);
+      const { items } = await page.getTextContent();
+      const text = items.map((item) => ("str" in item ? item.str + (item.hasEOL ? "\n" : "") : "")).join("");
+      page.cleanup();
+      pages.push(text);
+      chars += text.replace(/\s+/g, "").length;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    // The same tidying as unpdf's extractText.
+    return pages.join("\n").replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n");
+  } finally {
+    await pdf.loadingTask.destroy().catch(() => {});
+  }
 }
 
 /**

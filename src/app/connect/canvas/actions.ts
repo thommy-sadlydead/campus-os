@@ -17,7 +17,7 @@ import { canvasMaterialsSource } from "@/lib/canvas-materials-sync";
 import { advanceMaterialSync, queueCourseMaterialSync, type CourseSyncProgress } from "@/lib/materials-sync";
 import { failedReport, summarizeReport, type SyncReport } from "@/lib/lms/report";
 import { hasAiConsent } from "@/lib/ai-consent";
-import { consumeRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { consumeRateLimit, RATE_LIMITS, SYNC_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { assertPublicHost, SafeFetchError } from "@/lib/lms/safe-fetch";
 
 export type { CourseSyncProgress };
@@ -173,6 +173,7 @@ export async function syncCanvasAction(): Promise<SyncCanvasResult> {
   const user = await requireUser();
   const account = await prisma.canvasAccount.findUnique({ where: { userId: user.id } });
   if (!account) return { ok: false, message: "No Canvas account connected." };
+  if (!(await consumeRateLimit(`lms-sync:${user.id}`, RATE_LIMITS.lmsSync))) return { ok: false, message: SYNC_LIMIT_MESSAGE };
 
   const cfg: CanvasConfig = { baseUrl: account.baseUrl, token: decryptSecret(account.accessTokenEnc) };
   const report = await runCanvasSync(user.id, cfg);

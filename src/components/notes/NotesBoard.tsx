@@ -65,7 +65,9 @@ export function NotesBoard({
   const [pending, startTransition] = useTransition();
   const [query, setQuery] = useState("");
   const [newSectionName, setNewSectionName] = useState("");
-  const [openNoteId, setOpenNoteId] = useState<string | null>(focusNoteId ?? null);
+  // A linked note opens in the effect below, so only the browser formats it:
+  // a long one can take seconds, and on the server everyone would wait.
+  const [openNoteId, setOpenNoteId] = useState<string | null>(null);
 
   // Arriving from a lecture's "Edit in Notes": open that note and bring it into view.
   useEffect(() => {

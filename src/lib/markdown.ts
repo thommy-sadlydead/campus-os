@@ -12,13 +12,26 @@ export const MARKDOWN_CLASSNAME =
   "[&_th]:border [&_th]:border-border-soft [&_th]:bg-surface-2 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:font-semibold " +
   "[&_td]:border [&_td]:border-border-soft [&_td]:px-2 [&_td]:py-1 [&_td]:align-top";
 
+/** How much of a note its preview is made from. */
+const PREVIEW_SOURCE_CHARS = 2000;
+
 /**
  * A plain-text preview of a markdown note for collapsed note cards, so a
  * card reads "Key idea: God's covenant…" instead of "**Key idea:** …".
  * Deliberately rough: it only has to look right in two lines of preview.
  */
 export function markdownPreview(markdown: string, maxLength = 240): string {
+  // Only the start can show, and blank lines never do. Dropping both first
+  // also keeps the patterns below quick: "\s*" at the start of a line runs on
+  // across blank lines, so a note with thousands of them used to take minutes.
   const text = markdown
+    .slice(0, PREVIEW_SOURCE_CHARS)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .concat("") // ends with a line break, so an empty bullet at the end still goes
+    .join("\n")
+    .replace(/[^\S\n]+/g, " ")
     .replace(/```[\s\S]*?```/g, " ") // fenced code blocks
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1") // images -> alt text
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1") // links -> link text

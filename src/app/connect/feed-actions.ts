@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { consumeRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { consumeRateLimit, RATE_LIMITS, SYNC_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { getLmsConnection, readCredentials, readSettings, runLmsSync, saveLmsConnection } from "@/lib/lms/connections";
 import { analyzeFeeds, type FeedCourseSettings } from "@/lib/lms/feed-courses";
 import { FeedError, loadFeeds, MAX_FEEDS, previewCourses, type FeedCoursePreview, type FeedCredentials } from "@/lib/lms/feed-sync";
@@ -118,6 +118,7 @@ export async function previewSavedFeedAction(provider: string): Promise<FeedPrev
   if (!isFeedProvider(provider)) return { error: "Unknown connection." };
   const connection = await getLmsConnection(user.id, provider);
   if (!connection) return { error: `${LMS_PROVIDER_INFO[provider].name} isn't connected.` };
+  if (!(await consumeRateLimit(`lms-sync:${user.id}`, RATE_LIMITS.lmsSync))) return { error: SYNC_LIMIT_MESSAGE };
   try {
     const { feedUrls } = readCredentials<FeedCredentials>(connection.credentialsEnc);
     const result = await preview(provider, feedUrls, user.timezone);
@@ -137,6 +138,7 @@ export async function saveFeedCoursesAction(provider: string, choices: unknown):
   if (!isFeedProvider(provider)) return { error: "Unknown connection." };
   const connection = await getLmsConnection(user.id, provider);
   if (!connection) return { error: `${LMS_PROVIDER_INFO[provider].name} isn't connected.` };
+  if (!(await consumeRateLimit(`lms-sync:${user.id}`, RATE_LIMITS.lmsSync))) return { error: SYNC_LIMIT_MESSAGE };
   const courses = cleanChoices(choices);
   await prisma.lmsConnection.update({
     where: { id: connection.id },

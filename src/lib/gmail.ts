@@ -72,6 +72,21 @@ function decodeBase64Url(data: string): string {
   return Buffer.from(normalized, "base64").toString("utf8");
 }
 
+/**
+ * An HTML email as plain text. Each pattern runs only up to the last place it
+ * can match: past that, it would search the rest of the email again at every
+ * "<", and anyone can send an email made to be slow that way.
+ */
+export function htmlEmailText(html: string): string {
+  const styles = [...html.matchAll(/<\/style>/gi)];
+  const stylesEnd = styles.length > 0 ? styles[styles.length - 1].index + "</style>".length : 0;
+  const unstyled = html.slice(0, stylesEnd).replace(/<style[\s\S]*?<\/style>/gi, "") + html.slice(stylesEnd);
+  const tagsEnd = unstyled.lastIndexOf(">") + 1;
+  return decodeHtmlEntities(unstyled.slice(0, tagsEnd).replace(/<[^>]+>/g, " ") + unstyled.slice(tagsEnd))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** Walks the (possibly nested, multipart) MIME tree for the first text/plain part. */
 function extractPlainText(part?: GmailApiPart): string {
   if (!part) return "";
@@ -85,15 +100,7 @@ function extractPlainText(part?: GmailApiPart): string {
     }
   }
   // Fall back to text/html, stripped of tags, if no plain part exists.
-  if (part.mimeType === "text/html" && part.body?.data) {
-    return decodeHtmlEntities(
-      decodeBase64Url(part.body.data)
-        .replace(/<style[\s\S]*?<\/style>/gi, "")
-        .replace(/<[^>]+>/g, " ")
-    )
-      .replace(/\s+/g, " ")
-      .trim();
-  }
+  if (part.mimeType === "text/html" && part.body?.data) return htmlEmailText(decodeBase64Url(part.body.data));
   return "";
 }
 

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasAiConsent } from "@/lib/ai-consent";
+import { consumeRateLimit, RATE_LIMITS, SYNC_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { getLmsConnection, readCredentials, runLmsSync, type NonCanvasProvider, type SchoologyCredentials } from "@/lib/lms/connections";
 import { summarizeReport } from "@/lib/lms/report";
 import { SchoologyClient } from "@/lib/lms/schoology";
@@ -32,6 +33,7 @@ export async function syncLmsAction(provider: string): Promise<{ ok: boolean; me
   const user = await requireUser();
   const p = asProvider(provider);
   if (!p) return { ok: false, message: "Unknown connection." };
+  if (!(await consumeRateLimit(`lms-sync:${user.id}`, RATE_LIMITS.lmsSync))) return { ok: false, message: SYNC_LIMIT_MESSAGE };
   const report = await runLmsSync(user.id, p, user.timezone);
   revalidateSyncedPages(p);
   return { ok: !report.error, message: summarizeReport(report) };

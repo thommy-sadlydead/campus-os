@@ -29,8 +29,11 @@ const BEGINNING = [
   new RegExp(`^\\s*${TERM}${SEPARATORS}+`, "i"),
 ];
 
+/** Longer than any real course name. The patterns above slow down sharply on very long text. */
+const MAX_NAME_CHARS = 300;
+
 export function cleanCourseName(raw: string): string {
-  const original = raw.replace(/\s+/g, " ").trim();
+  const original = raw.slice(0, MAX_NAME_CHARS * 4).replace(/\s+/g, " ").trim().slice(0, MAX_NAME_CHARS);
   let name = original;
   for (let pass = 0; pass < 8; pass++) {
     let next = name;
