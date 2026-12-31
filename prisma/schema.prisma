@@ -85,6 +85,7 @@ model User {
   extensionPairings   ExtensionPairing[]
   extensionTokens     ExtensionToken[]
   schoolRequests      SchoolAccessRequest[]
+  noticesSeen         NoticeSeen[]
 
   @@index([appleAccountToken])
   @@index([stripeCustomerId])
@@ -200,6 +201,18 @@ model ScheduleEvent {
   class Class @relation(fields: [classId], references: [id], onDelete: Cascade)
 
   @@index([classId])
+}
+
+// When a student pressed "Got it" on a notice about a price or terms change.
+// noticeId is a Notice's id in src/lib/notices.ts.
+model NoticeSeen {
+  userId   String
+  noticeId String
+  seenAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, noticeId])
 }
 
 // A student's class meetings as a calendar subscription, at
