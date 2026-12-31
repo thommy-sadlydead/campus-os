@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { AiMarkdown } from "@/components/AiMarkdown";
 import { MARKDOWN_CLASSNAME, markdownPreview } from "@/lib/markdown";
 import {
   createSectionAction,
@@ -452,7 +453,11 @@ function NoteCard({
         {labels}
         {note.bodyMarkdown.trim() ? (
           <div className={`mt-3 ${MARKDOWN_CLASSNAME}`}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{note.bodyMarkdown}</ReactMarkdown>
+            {note.madeByAssistant || note.lecture ? (
+              <AiMarkdown>{note.bodyMarkdown}</AiMarkdown>
+            ) : (
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{note.bodyMarkdown}</ReactMarkdown>
+            )}
           </div>
         ) : (
           <button onClick={() => setEditing(true)} className="mt-2 text-sm text-ink-faint hover:text-ink">

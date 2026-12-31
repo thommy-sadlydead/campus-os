@@ -2,8 +2,7 @@
 
 import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { AiMarkdown } from "@/components/AiMarkdown";
 import { MARKDOWN_CLASSNAME } from "@/lib/markdown";
 import {
   addLectureNotesToNotesAction,
@@ -369,7 +368,7 @@ function LectureCard({
                 )}
               </div>
               <div className={MARKDOWN_CLASSNAME}>
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{notes}</ReactMarkdown>
+                <AiMarkdown>{notes}</AiMarkdown>
               </div>
             </div>
           )}
