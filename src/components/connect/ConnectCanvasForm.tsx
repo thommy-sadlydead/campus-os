@@ -1,8 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { useFormStatus } from "react-dom";
 import { connectCanvasAction } from "@/app/connect/canvas/actions";
 import { useConnectForm } from "@/components/connect/connect-form";
+import { ExternalIcon } from "@/components/icons";
+import { canvasSettingsUrl } from "@/lib/canvas-address";
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -19,6 +22,8 @@ function SubmitButton() {
 
 export function ConnectCanvasForm() {
   const { state, form } = useConnectForm(connectCanvasAction);
+  const [typed, setTyped] = useState("");
+  const settingsUrl = canvasSettingsUrl(typed);
 
   return (
     <form {...form} className="mt-5 flex flex-col gap-4">
@@ -37,9 +42,21 @@ export function ConnectCanvasForm() {
           required
           placeholder="yourschool.instructure.com"
           defaultValue={state?.baseUrl ?? ""}
+          onChange={(e) => setTyped(e.target.value)}
           className="field"
         />
         <p className="mt-1.5 text-xs text-ink-faint">The address you use to open Canvas.</p>
+        {settingsUrl && (
+          <a
+            href={settingsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-secondary btn-sm mt-2 self-start"
+          >
+            Open your Canvas settings
+            <ExternalIcon className="h-3.5 w-3.5" />
+          </a>
+        )}
       </div>
       <div className="flex flex-col">
         <label htmlFor="accessToken" className="field-label">
