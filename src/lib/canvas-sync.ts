@@ -73,6 +73,7 @@ async function calendarExamsByCourse(
       id: `event:${event.id}`,
       name: event.title,
       examAt: event.start_at ? new Date(event.start_at) : null,
+      wholeDay: event.all_day ? event.all_day_date : null,
       location: event.location_name || null,
       url: event.html_url || null,
     });

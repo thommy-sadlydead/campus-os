@@ -38,6 +38,8 @@ export interface CanvasCalendarEvent {
   id: number;
   title: string;
   start_at: string | null;
+  all_day?: boolean;
+  all_day_date?: string | null; // "2026-10-08"
   location_name: string | null;
   context_code: string; // "course_123"
   html_url: string;

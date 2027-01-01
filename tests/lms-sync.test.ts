@@ -230,6 +230,27 @@ describe("Canvas sync, course by course", () => {
     ]);
   });
 
+  it("keeps a whole-day exam on its day until the day is over", async () => {
+    const event = { title: "Midterm Exam", location_name: null, context_code: "course_1", html_url: BASE };
+    fakeCanvas({
+      me: {
+        courses: [{ id: 1, name: "Art", course_code: "ART" }],
+        assignments: { 1: [] },
+        // Midnight on Oct 14 in New York, which is how Canvas writes a day without a time.
+        events: [
+          { ...event, id: 7, start_at: "2026-10-14T04:00:00Z", all_day: true, all_day_date: "2026-10-14" },
+          { ...event, id: 8, title: "Final Exam", start_at: "2026-10-14T18:00:00Z", all_day: false, all_day_date: null },
+        ],
+      },
+    });
+    const { prisma, db } = createFakePrisma();
+    await syncCanvasForUser(prisma, "me", cfgFor("me"), NOW);
+    expect(Object.fromEntries(db.exam.map((e) => [e.name, (e.examAt as Date).toISOString()]))).toEqual({
+      "Midterm Exam": "2026-10-15T03:59:00.000Z", // 11:59 PM that day: no time given
+      "Final Exam": "2026-10-14T18:00:00.000Z",
+    });
+  });
+
   it("stops with an error only when Canvas won't list the courses at all", async () => {
     fakeCanvas({});
     const { prisma } = createFakePrisma();
