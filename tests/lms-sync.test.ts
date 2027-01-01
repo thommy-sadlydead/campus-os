@@ -172,6 +172,61 @@ describe("Canvas sync, course by course", () => {
     ]);
   });
 
+  describe("courses the student is in that haven't started", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const inDays = (n: number) => new Date(NOW.getTime() + n * DAY).toISOString();
+    const spring = (id: number, name: string, over: Partial<CanvasCourse> = {}): CanvasCourse => ({
+      id, name, course_code: name, enrollments: [{ type: "student", enrollment_state: "active" }], term: { start_at: inDays(4) }, ...over,
+    });
+    const sync = async (pending: CanvasCourse[], assignments: CanvasAccountData["assignments"]) => {
+      fakeCanvas({ me: { courses: [], pending, assignments } });
+      const { prisma, db } = createFakePrisma();
+      return { report: await syncCanvasForUser(prisma, "me", cfgFor("me"), NOW), db };
+    };
+
+    it("come in with their work when Canvas already shows them", async () => {
+      const { report, db } = await sync([spring(5, "Biology")], { 5: [assignment(51, "Lab 1")] });
+      expect(db.class.map((c) => c.name)).toEqual(["Biology"]);
+      expect(db.assignment.map((a) => a.name)).toEqual(["Lab 1"]);
+      expect(report.skipped).toEqual([]);
+    });
+
+    it("aren't called an invitation when Canvas keeps them closed", async () => {
+      const { report, db } = await sync([spring(5, "Biology"), spring(6, "Spanish", { enrollments: [{ type: "student", enrollment_state: "invited" }] })], { 5: 403 });
+      expect(db.class).toEqual([]);
+      expect(Object.fromEntries(report.skipped.map((s) => [s.name, s.reason]))).toEqual({
+        Biology: expect.stringMatching(/hasn't started yet/),
+        Spanish: expect.stringMatching(/accepted the invitation/),
+      });
+    });
+
+    it("aren't called an invitation when Canvas only sends their number", async () => {
+      const { report, db } = await sync([{ id: 5, access_restricted_by_date: true }], {});
+      expect(db.class).toEqual([]);
+      expect(report.skipped).toEqual([{ name: "Canvas course 5", reason: expect.stringMatching(/hasn't started yet/) }]);
+    });
+
+    it("wait when they start months from now, or Canvas doesn't say when", async () => {
+      const far = spring(5, "Fall Art", { term: { start_at: inDays(200) } });
+      const unknown = spring(6, "Someday", { term: {} });
+      const ownDate = spring(7, "Own date", { start_at: inDays(90), restrict_enrollments_to_course_dates: true });
+      const { report, db } = await sync([far, unknown, ownDate], { 5: [], 6: [], 7: [] });
+      expect(db.class).toEqual([]);
+      expect(report.skipped.map((s) => s.reason)).toEqual(Array(3).fill(expect.stringMatching(/hasn't started yet/)));
+    });
+
+    it("stay one class when they start", async () => {
+      const { prisma, db } = createFakePrisma();
+      const work = { 5: [assignment(51, "Lab 1")] };
+      fakeCanvas({ me: { courses: [], pending: [spring(5, "Biology")], assignments: work } });
+      await syncCanvasForUser(prisma, "me", cfgFor("me"), NOW);
+      fakeCanvas({ me: { courses: [spring(5, "Biology")], assignments: work } });
+      await syncCanvasForUser(prisma, "me", cfgFor("me"), NOW);
+      expect(db.class).toHaveLength(1);
+      expect(db.assignment).toHaveLength(1);
+    });
+  });
+
   it("updates rather than duplicates on a second sync", async () => {
     fakeCanvas({ me: { courses: [{ id: 1, name: "Art", course_code: "ART" }], assignments: { 1: [assignment(11, "Sketch")] } } });
     const { prisma, db } = createFakePrisma();

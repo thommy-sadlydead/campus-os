@@ -24,16 +24,21 @@ import {
   fetchCourseAssignments,
   fetchCourseCalendarEvents,
   fetchPendingCourses,
+  hasNotStarted,
   isStaffOnlyCourse,
+  startsSoon,
+  CanvasApiError,
   type CanvasAssignment,
   type CanvasCalendarEvent,
   type CanvasConfig,
+  type CanvasCourse,
 } from "./canvas";
 import { applyLmsCourses, type LmsAssignmentInput, type LmsCourseInput, type LmsExamInput } from "./lms/apply";
 import { calendarOnlyExams, isExamLikeName } from "./lms/exams";
 import { emptyReport, type SyncReport } from "./lms/report";
 import { canvasCourseGrade } from "./grades";
 
+const NOT_STARTED = "This course hasn't started yet, and Canvas isn't showing it to students. Sync again when the term starts.";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function toAssignmentInput(a: CanvasAssignment): LmsAssignmentInput {
@@ -136,12 +141,20 @@ export async function syncCanvasForUser(
     });
   }
 
+  // Canvas lets students look into a course before it starts, unless the
+  // school turned that off, so next week's classes can come in now.
+  const startingSoon: CanvasCourse[] = [];
   try {
     for (const course of await fetchPendingCourses(cfg)) {
       if (courses.some((c) => c.id === course.id)) continue;
+      const notStarted = hasNotStarted(course);
+      if (notStarted && course.name && startsSoon(course, now) && !isStaffOnlyCourse(course)) {
+        startingSoon.push(course);
+        continue;
+      }
       report.skipped.push({
         name: course.name || course.course_code || `Canvas course ${course.id}`,
-        reason: "You haven't accepted the invitation to this course in Canvas yet. Accept it there, then sync again.",
+        reason: notStarted ? NOT_STARTED : "You haven't accepted the invitation to this course in Canvas yet. Accept it there, then sync again.",
       });
     }
   } catch (err) {
@@ -177,6 +190,16 @@ export async function syncCanvasForUser(
       problem,
       grade: canvasCourseGrade(course),
     });
+  }
+
+  for (const course of startingSoon) {
+    try {
+      const assignments = (await fetchCourseAssignments(cfg, course.id)).map(toAssignmentInput);
+      inputs.push({ id: String(course.id), name: course.name as string, code: course.course_code ?? "", assignments, exams: [], problem: null });
+    } catch (err) {
+      const closed = err instanceof CanvasApiError && [401, 403, 404].includes(err.status);
+      report.skipped.push({ name: course.name as string, reason: closed ? NOT_STARTED : describeCanvasCourseError(err) });
+    }
   }
 
   const applied = await applyLmsCourses(prisma, userId, "canvas", inputs, now, options);
