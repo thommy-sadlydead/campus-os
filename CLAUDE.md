@@ -23,8 +23,9 @@ dev`, a local `npm run build` and the scripts touch only that. Production is
 either, you're on production. See the host without the password with
 `grep ^DATABASE_URL .env | sed -E 's#//[^@]*@#//***@#'`. There are no
 `prisma/migrations/` — schema changes go out via `npx prisma db push`, and
-**`npm run build` runs `next build`, then `prisma/pre-push.sql`, then
-`prisma db push --skip-generate`**, so a normal build applies pending schema
+**`npm run build` runs `next build`, then `scripts/check-build.mjs` (stops a
+build in which Next.js 15 lost one of a page's components; building again
+fixes it), then `prisma/pre-push.sql`, then `prisma db push --skip-generate`**, so a normal build applies pending schema
 changes to whatever database `DATABASE_URL` names, which on Vercel is
 production (compiling first means a build that fails to compile never
 touches the database). Those two schema steps run from

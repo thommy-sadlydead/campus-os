@@ -47,7 +47,7 @@ jobs:
         run: npx vitest run
 
       - name: Build (no database)
-        run: npx next build
+        run: npx next build && node scripts/check-build.mjs
         env:
           DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
           NEXT_TELEMETRY_DISABLED: "1"
