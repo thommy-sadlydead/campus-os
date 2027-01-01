@@ -23,8 +23,9 @@ dev`, a local `npm run build` and the scripts touch only that. Production is
 either, you're on production. See the host without the password with
 `grep ^DATABASE_URL .env | sed -E 's#//[^@]*@#//***@#'`. There are no
 `prisma/migrations/` — schema changes go out via `npx prisma db push`, and
-**`npm run build` runs `next build`, then `prisma/pre-push.sql`, then
-`prisma db push --skip-generate`**, so a normal build applies pending schema
+**`npm run build` runs `next build`, then `scripts/check-build.mjs` (stops a
+build in which Next.js 15 lost one of a page's components; building again
+fixes it), then `prisma/pre-push.sql`, then `prisma db push --skip-generate`**, so a normal build applies pending schema
 changes to whatever database `DATABASE_URL` names, which on Vercel is
 production (compiling first means a build that fails to compile never
 touches the database). Those two schema steps run from
@@ -176,6 +177,11 @@ no third-party auth.
   (`src/components/ui/SettingsRow.tsx`; `/account#features` opens one).
   `haptic()` in `src/lib/native-app.ts` uses `ios/App/App/HapticsPlugin.swift`
   from app build 1.3 on.
+- **Older iPhones** (the app allows iOS 15): Safari before 16.4 can't read a
+  pattern with a lookbehind (`(?<=`, `(?<!`), and one in browser code stops
+  every page that loads it. That's why `overrides` in `package.json` holds
+  `mdast-util-gfm-autolink-literal` at 2.0.0; `tests/older-iphones.test.ts`
+  checks the packages that draw notes.
 - **Local preview**: `next dev` crashes on Today, class pages and Schedule
   ("reading 'call'", a client module missing from the page chunk; it happens
   at older commits too), and `next dev --turbopack` serves stale Tailwind
@@ -346,7 +352,9 @@ no third-party auth.
   `src/lib/lms/extension-auth.ts`; payloads checked by
   `extension-protocol.ts`; saved by `extension-import.ts` through the
   shared LMS and materials code). `LmsConnection.method` is "extension"
-  for these, and `runLmsSync` refuses to sync them server-side. Keep
+  for these, and `runLmsSync` refuses to sync them server-side. Until
+  `CHROME_EXTENSION_URL` is set, `SchoolLmsPage` opens with the calendar
+  link and tucks the extension away below it. Keep
   `chrome-extension/src/api.js` and `extension-protocol.ts` in step
   (`tests/extension-sync.test.ts` runs the extension's payloads through the
   app's schemas). The extension has no build step, so what's reviewed is

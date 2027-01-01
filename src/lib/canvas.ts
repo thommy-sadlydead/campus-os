@@ -18,7 +18,12 @@ export interface CanvasCourse {
   access_restricted_by_date?: boolean;
   // The student's own enrollment, with the course total when the course
   // shows it to students (include[]=total_scores; see canvasCourseGrade).
-  enrollments?: { type?: string; computed_current_score?: number | null; computed_current_grade?: string | null }[];
+  // enrollment_state is "invited" until they accept, also for a course that hasn't started.
+  enrollments?: { type?: string; enrollment_state?: string; computed_current_score?: number | null; computed_current_grade?: string | null }[];
+  // When it starts: the course's own date if the professor set it to count, else the term's (include[]=term).
+  start_at?: string | null;
+  restrict_enrollments_to_course_dates?: boolean;
+  term?: { start_at?: string | null };
 }
 
 export interface CanvasAssignment {
@@ -38,6 +43,8 @@ export interface CanvasCalendarEvent {
   id: number;
   title: string;
   start_at: string | null;
+  all_day?: boolean;
+  all_day_date?: string | null; // "2026-10-08"
   location_name: string | null;
   context_code: string; // "course_123"
   html_url: string;
@@ -187,9 +194,31 @@ export async function fetchCompletedCourses(cfg: CanvasConfig): Promise<CanvasCo
   return canvasGetAllPages<CanvasCourse>(cfg, "/api/v1/courses?enrollment_state=completed");
 }
 
-/** Courses the student was invited to but hasn't accepted yet; Canvas hides their work until they do. */
+/**
+ * Two kinds in one list: courses the student was invited to but hasn't
+ * accepted (Canvas hides their work until they do), and courses they're in
+ * that haven't started (see startsSoon).
+ */
 export async function fetchPendingCourses(cfg: CanvasConfig): Promise<CanvasCourse[]> {
-  return canvasGetAllPages<CanvasCourse>(cfg, "/api/v1/courses?enrollment_state=invited_or_pending");
+  return canvasGetAllPages<CanvasCourse>(cfg, "/api/v1/courses?enrollment_state=invited_or_pending&include[]=term");
+}
+
+/** How long before it starts a course may come in. Students can be signed up for next fall in April. */
+const COMES_IN_DAYS_EARLY = 30;
+
+/**
+ * Whether the student is in this pending course already, with nothing left
+ * to accept: it just hasn't started. One the school keeps closed until then
+ * comes as an id and access_restricted_by_date, without the rest.
+ */
+export function hasNotStarted(course: CanvasCourse): boolean {
+  return course.access_restricted_by_date === true || (course.enrollments ?? []).some((e) => e.enrollment_state === "active");
+}
+
+/** Whether a course that hasn't started does so within a month. Not when Canvas doesn't say. */
+export function startsSoon(course: CanvasCourse, now: Date): boolean {
+  const start = (course.restrict_enrollments_to_course_dates ? course.start_at : course.term?.start_at) ?? course.start_at ?? course.term?.start_at;
+  return !!start && new Date(start).getTime() <= now.getTime() + COMES_IN_DAYS_EARLY * 24 * 60 * 60 * 1000;
 }
 
 export async function fetchCourseAssignments(cfg: CanvasConfig, courseId: number): Promise<CanvasAssignment[]> {

@@ -90,3 +90,25 @@ describe("parseIcs", () => {
     expect(parseIcs("not a calendar", TZ).events).toEqual([]);
   });
 });
+
+describe("all-day events", () => {
+  const read = (...lines: string[]) =>
+    parseIcs(["BEGIN:VCALENDAR", "BEGIN:VEVENT", "SUMMARY:Essay 1 - Due", ...lines, "END:VEVENT", "END:VCALENDAR"].join("\r\n"), TZ).events[0].end;
+
+  it("end on their last day, not the day after it that DTEND names", () => {
+    const tenth = { date: new Date("2026-11-11T04:59:00Z"), allDay: true };
+    expect(read("DTSTART;VALUE=DATE:20261110", "DTEND;VALUE=DATE:20261111")).toEqual(tenth);
+    expect(read("DTSTART;VALUE=DATE:20261108", "DTEND;VALUE=DATE:20261111")).toEqual(tenth);
+    // Some calendars write the same day twice.
+    expect(read("DTSTART;VALUE=DATE:20261110", "DTEND;VALUE=DATE:20261110")).toEqual(tenth);
+  });
+
+  it("across a month and the night the clocks change", () => {
+    expect(read("DTSTART;VALUE=DATE:20261130", "DTEND;VALUE=DATE:20261201")?.date).toEqual(new Date("2026-12-01T04:59:00Z"));
+    expect(read("DTSTART;VALUE=DATE:20261031", "DTEND;VALUE=DATE:20261101")?.date).toEqual(new Date("2026-11-01T03:59:00Z"));
+  });
+
+  it("leaves timed events alone", () => {
+    expect(read("DTSTART:20261110T140000Z", "DTEND:20261111T140000Z")?.date).toEqual(new Date("2026-11-11T14:00:00Z"));
+  });
+});

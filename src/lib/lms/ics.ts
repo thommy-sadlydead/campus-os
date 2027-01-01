@@ -22,6 +22,7 @@ export interface IcsEvent {
   url: string | null;
   categories: string[];
   start: IcsDate | null;
+  /** When it ends; for an all-day event, its last day. */
   end: IcsDate | null;
   /** A to-do's due date. */
   due: IcsDate | null;
@@ -130,6 +131,12 @@ export function parseIcsDate(value: string, params: Record<string, string>, fall
   return Number.isNaN(date.getTime()) ? null : { date, allDay: false };
 }
 
+/** "20261110" for "20261111". */
+function dayBefore(value: string): string {
+  const [, y, m, d] = value.match(/^(\d{4})(\d{2})(\d{2})/) as RegExpMatchArray;
+  return new Date(Date.UTC(Number(y), Number(m) - 1, Number(d) - 1)).toISOString().slice(0, 10).replaceAll("-", "");
+}
+
 /** The events and to-dos in an iCalendar file. Malformed lines and components are skipped, never thrown. */
 export function parseIcs(text: string, fallbackTz: string): IcsCalendar {
   const calendar: IcsCalendar = { name: null, events: [] };
@@ -186,6 +193,14 @@ function toEvent(kind: "event" | "todo", lines: ContentLine[], fallbackTz: strin
     return line ? parseIcsDate(line.value, line.params, fallbackTz) : null;
   };
 
+  const start = date("DTSTART");
+  let end = date("DTEND");
+  // An all-day event's DTEND is the day after its last one (RFC 5545 §3.6.1):
+  // one on the 10th says 10th to 11th. Some calendars write the 10th twice.
+  if (start?.allDay && end?.allDay && end.date > start.date) {
+    end = parseIcsDate(dayBefore(first("DTEND")!.value.trim()), { VALUE: "DATE" }, fallbackTz);
+  }
+
   const label = (name: string) => text(name)?.slice(0, MAX_LABEL_CHARS) ?? null;
 
   const summary = label("SUMMARY");
@@ -204,8 +219,8 @@ function toEvent(kind: "event" | "todo", lines: ContentLine[], fallbackTz: strin
       .filter((l) => l.name === "CATEGORIES")
       .flatMap((l) => l.value.split(/(?<!\\),/).map((c) => unescapeText(c).trim().slice(0, MAX_LABEL_CHARS)))
       .filter(Boolean),
-    start: date("DTSTART"),
-    end: date("DTEND"),
+    start,
+    end,
     due: date("DUE"),
     props,
   };

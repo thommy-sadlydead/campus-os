@@ -78,19 +78,22 @@ function TokenSetup({ card = "card card-pad" }: { card?: string }) {
       <div className={card}>
         <CardHeader title="Get an access token" />
         <ConnectVideo lms="canvas" lmsName="Canvas" />
-        <ConnectSteps
-          steps={[
-            <>Open Canvas in your web browser and go to Account → Settings.</>,
-            <>
-              Scroll to <Ui>Approved Integrations</Ui> and click <Ui>+ New Access Token</Ui>.
-            </>,
-            <>
-              Give it a purpose like &quot;Campus OS&quot;, pick an expiration date and time (Canvas allows up to 30
-              days for students), and click <Ui>Generate Token</Ui>.
-            </>,
-            <>Copy it now — Canvas only shows it once.</>,
-          ]}
-        />
+        {/* Below the tall video on phones, so the form links straight here. */}
+        <div id="token-steps" tabIndex={-1} className="scroll-mt-20">
+          <ConnectSteps
+            steps={[
+              <>Open Canvas in your web browser and go to Account → Settings.</>,
+              <>
+                Scroll to <Ui>Approved Integrations</Ui> and click <Ui>+ New Access Token</Ui>.
+              </>,
+              <>
+                Give it a purpose like &quot;Campus OS&quot;, pick an expiration date and time (Canvas allows up to 30
+                days for students), and click <Ui>Generate Token</Ui>.
+              </>,
+              <>Copy it now — Canvas only shows it once.</>,
+            ]}
+          />
+        </div>
         <p className="mt-5 border-t border-border-soft pt-4 text-xs leading-relaxed text-ink-faint">
           Your token is encrypted before it&apos;s stored and is only used to read your courses. When it expires,
           this page asks for a new one: paste it in and your classes stay as they are. You can also delete the

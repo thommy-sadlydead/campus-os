@@ -20,6 +20,7 @@
 // CLI script (scripts/sync-canvas.ts) can use it too.
 
 import type { PrismaClient } from "@prisma/client";
+import { fromZonedTime } from "date-fns-tz";
 import { heuristicEstimateMinutes } from "@/lib/priority-engine";
 import { decideAssignmentStatus, type LmsSubmission } from "@/lib/lms/status";
 import type { LmsProvider } from "@/lib/lms/providers";
@@ -53,6 +54,8 @@ export interface LmsExamInput {
   id: string;
   name: string;
   examAt: Date | null;
+  /** The day, "2026-10-14", when the LMS lists it as a whole day; then examAt isn't used. */
+  wholeDay?: string | null;
   location: string | null;
   url: string | null;
 }
@@ -108,8 +111,16 @@ function prepareCourse(course: LmsCourseInput, now: Date, tz: string): LmsCourse
     assignments: course.assignments
       ? course.assignments.map((a) => (a.isExam && !a.dueAt ? { ...a, dueAt: examDateFromName(a.name, now, tz) } : a))
       : null,
-    exams: course.exams.map((e) => (e.examAt ? e : { ...e, examAt: examDateFromName(e.name, now, tz) })),
+    exams: course.exams.map((e) =>
+      // A whole day starts at midnight, so on the morning of the exam it would look over already.
+      e.wholeDay ? { ...e, examAt: endOfDay(e.wholeDay, tz) } : e.examAt ? e : { ...e, examAt: examDateFromName(e.name, now, tz) }
+    ),
   };
+}
+
+/** 11:59 PM, which stands for "that day, no time given" (as in examDateFromName). */
+function endOfDay(day: string, tz: string): Date {
+  return fromZonedTime(`${day}T23:59:00`, tz);
 }
 
 async function timezoneOf(prisma: PrismaClient, userId: string): Promise<string> {
